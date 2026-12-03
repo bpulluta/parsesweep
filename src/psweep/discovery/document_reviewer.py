@@ -17,9 +17,11 @@ import hashlib
 import json
 import math
 import re
+from collections import Counter
 from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import date
+from fractions import Fraction
 from functools import lru_cache
 
 from psweep.utils.evidence import normalize, quote_in_segments
@@ -1203,9 +1205,13 @@ class DocumentReviewer:
         return source_date["value"] + first, source_date["value"] + last
 
     def _next_complement(
-        self, candidates: list[dict[str, Any]], covered: set[str]
+        self, candidates: list[dict[str, Any]], covered: Counter[str]
     ) -> dict[str, Any]:
-        """Greedy new coverage; with prefer_newest, provably older editions never win."""
+        """Greedy new coverage, then grade, then labels held by fewer selected documents.
+
+        ``covered`` counts the selected documents carrying each label. With
+        prefer_newest, provably older editions never win.
+        """
 
         if self._prefer_newest:
             # Drop only dated editions that end before another one starts; undated
@@ -1220,7 +1226,8 @@ class DocumentReviewer:
 
         def score(record):
             labels = record["review_evidence"]["coverage"]
-            return (len(labels.keys() - covered), record[FIELD_REVIEW_RELEVANCE])
+            gain = sum(Fraction(1, 1 + covered[label]) for label in labels)
+            return (len(labels.keys() - covered), record[FIELD_REVIEW_RELEVANCE], gain)
 
         best_score = max(map(score, candidates))
         tied = [record for record in candidates if score(record) == best_score]
@@ -1370,7 +1377,7 @@ class DocumentReviewer:
             from urllib.parse import urlsplit
 
             host_counts: dict[str, int] = {}
-            covered: set[str] = set()
+            covered: Counter[str] = Counter()
             candidates = [
                 record
                 for record in ranked
@@ -1406,7 +1413,7 @@ class DocumentReviewer:
                 candidates.remove(best)
                 host = (urlsplit(self._record_source_url(best)).hostname or "").casefold()
                 host_counts[host] = host_counts.get(host, 0) + 1
-                covered.update(best["review_evidence"]["coverage"])
+                covered.update(best["review_evidence"]["coverage"].keys())
             missing = sorted(self._coverage.keys() - covered)
             if missing:
                 notes.append(

@@ -305,7 +305,9 @@ the deciding source content or identifies what is absent. In
 for what was published); selection keeps at most `keep_top` non-redundant primaries per target. Without
 coverage, grades then reproducible provenance break ties (with `prefer_newest`,
 provably older dated editions are excluded first). With coverage, newly
-covered verified labels take priority, then grade; supported publication dates
+covered verified labels take priority, then grade, then labels carried by
+fewer already-selected documents (each label adds 1/(1 + documents already
+selected with it)), before provenance; supported publication dates
 break ties only for matching scope/claim-kind and compatible date precision.
 Grades are cached by content and grading inputs in
 `discovered/.review_cache/` and reused across runs. Recordings are graded on

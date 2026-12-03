@@ -38,6 +38,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   frozen phrases are part of each target-scoped record and locator identity, so editing a
   phrase re-extracts only that target. No regrade, no rediscovery.
 
+### Fixed (coverage-balanced review selection ties)
+- With `document_review.coverage`, once every configured label was covered, equally graded
+  candidates tied and the alphabetically first URL won, so single-label pages could take
+  `keep_top` slots ahead of multi-label primary documents. Such ties now prefer documents
+  whose labels are carried by fewer already-selected documents (each label adds
+  1/(1 + selections already carrying it)); the URL/path tie-break remains last. Selection is
+  unchanged where new coverage or grade already decided, and for domains without coverage.
+- Cache impact: no review regrade and no rediscovery. On the next `discover` run, domains
+  with `document_review.coverage` and tied grades may select different curated documents;
+  newly selected documents are extracted once (paid).
+
 ### Fixed (model answers with raw control characters)
 - LLM answers whose JSON strings contain literal newlines or tabs (`Invalid control
   character`) are now parsed instead of rejected as non-JSON, so the paid call is no
