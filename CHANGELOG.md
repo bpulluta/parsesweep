@@ -29,6 +29,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   crawled links (more downloads and review calls). Review cache keys are unchanged, so
   existing documents are not regraded. No extraction cache impact.
 
+### Added (roster target aliases)
+- Optional reserved target column `aliases` (`a|b` in CSV, a list in JSON/inline rows) so
+  roster extraction can match shared listings that write `Phoenix` for the roster name
+  `Phoenix city`. An alias matches only the first cell of a labelled row or an exact card
+  line, and only with state evidence on that row or card that agrees with the target's
+  state; it never changes target identity, discovery metadata or `states()` evidence.
+  Aliases need a state-valued `partition_by` field; aliases shared within a state are
+  dropped with a warning. Alias-hit documents batch per window, and the candidate block
+  notes `(listed in this source as "...")` for those targets.
+- Strict validation: blank or non-string alias items, `aliases` produced by a
+  `cross_product` dimension, and `partition_by` naming `urls`, `query` or `aliases` fail.
+- Cache impact: domains without aliases see no change. Shared documents with alias hits
+  re-extract once (paid). Adding the `aliases` column causes one local compile rebuild
+  (no LLM calls). No regrade, no rediscovery.
+
 ### Added (per-cell support in compiled evidence)
 - Every cell of the compiled roster `evidence` JSON now carries `support`: the number of
   distinct nonblank recorded source URLs among the retained observations that agree with the

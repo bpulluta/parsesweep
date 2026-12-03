@@ -17,13 +17,14 @@ from itertools import islice, product
 from pathlib import Path
 from typing import Any
 
+from psweep.utils.evidence import normalize
 from psweep.workspace import config_relative_path
 
 from .urls import is_http_url
 
 TargetSpec = str | list | dict
 # Row fields that drive discovery; every other field is target metadata.
-TARGET_INPUT_FIELDS = frozenset({"urls", "query"})
+TARGET_INPUT_FIELDS = frozenset({"urls", "query", "aliases"})
 _FILE_SUFFIXES = (".csv", ".json")
 _VALUES_DIMENSION = {"name", "values"}
 _DATASET_DIMENSION = {"name", "dataset", "column"}
@@ -135,6 +136,21 @@ def _normalize_urls(value: Any, where: str, *, from_csv: bool) -> list[str]:
     return [url.strip() for url in value]
 
 
+def _normalize_aliases(value: Any, where: str, *, from_csv: bool) -> list[str]:
+    """Roster alias names, deduplicated by their normalized form."""
+    if from_csv and isinstance(value, str):
+        value = value.split("|")
+    if not isinstance(value, list):
+        expected = "a '|'-separated string" if from_csv else "a list of strings"
+        raise TargetSpecError(f"{where}: 'aliases' must be {expected}")
+    aliases: dict[str, str] = {}
+    for alias in value:
+        if not isinstance(alias, str) or not normalize(alias):
+            raise TargetSpecError(f"{where}: invalid alias {alias!r} (expected non-blank text)")
+        aliases.setdefault(normalize(alias), alias.strip())
+    return list(aliases.values())
+
+
 def _normalize_row(row: Any, where: str, *, from_csv: bool) -> dict[str, Any]:
     if not isinstance(row, dict):
         raise TargetSpecError(f"{where}: target must be an object")
@@ -143,6 +159,10 @@ def _normalize_row(row: Any, where: str, *, from_csv: bool) -> dict[str, Any]:
         normalized.pop("urls", None)
     else:
         normalized["urls"] = _normalize_urls(normalized["urls"], where, from_csv=from_csv)
+    if normalized.get("aliases") in (None, "", []):
+        normalized.pop("aliases", None)
+    else:
+        normalized["aliases"] = _normalize_aliases(normalized["aliases"], where, from_csv=from_csv)
     return normalized
 
 
@@ -240,6 +260,9 @@ def resolve_targets_spec(
     Rows are streamed once to validate each row and to reject duplicate
     target identities (see :func:`target_identity`).
     """
+    inputs = sorted(set(identity_fields or ()) & TARGET_INPUT_FIELDS)
+    if inputs:
+        raise TargetSpecError(f"discovery.partition_by names target inputs, not columns: {inputs}")
     if isinstance(spec, list):
         resolved: TargetSpec = spec
     elif isinstance(spec, str):
@@ -266,6 +289,13 @@ def resolve_targets_spec(
                 )
             if not isinstance(raw_dim["name"], str) or not raw_dim["name"].strip():
                 raise TargetSpecError(f"{where}.name must be a non-empty string")
+            if raw_dim.get("column") == "aliases" or (
+                raw_dim["name"] == "aliases" and ("values" in raw_dim or "column" in raw_dim)
+            ):
+                raise TargetSpecError(
+                    f"{where}: 'aliases' is row-owned; set it in a targets file row, "
+                    "not a cross_product dimension"
+                )
             dim = dict(raw_dim)
             if "values" in dim:
                 if not isinstance(dim["values"], list) or not dim["values"]:

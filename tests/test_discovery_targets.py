@@ -10,7 +10,13 @@ import pytest
 
 from psweep.config import RuntimeConfigError, load_runtime_config_file, resolve_command_config
 from psweep.discovery.request_inputs import discovery_request_fields
-from psweep.discovery.targets import TargetSpecError, iter_targets, resolve_targets_spec
+from psweep.discovery.targets import (
+    TargetSpecError,
+    identify_target,
+    iter_targets,
+    resolve_targets_spec,
+    target_identity,
+)
 
 from _helpers import EXAMPLE_CONFIG
 
@@ -172,3 +178,62 @@ def test_example_config_resolves_to_request_fields():
     )
     assert fields["domain"] == "example"
     assert fields["targets"]
+
+
+def test_aliases_parse_from_csv_pipes_and_json_lists(tmp_path: Path):
+    (tmp_path / "t.csv").write_text(
+        "state,ahj,aliases\nAZ,Phoenix city,Phoenix| Phx |PHOENIX\nCO,Denver city,\n",
+        encoding="utf-8",
+    )
+    assert list(iter_targets(resolve_targets_spec("t.csv", tmp_path, ["state", "ahj"]))) == [
+        {"state": "AZ", "ahj": "Phoenix city", "aliases": ["Phoenix", "Phx"]},
+        {"state": "CO", "ahj": "Denver city"},
+    ]
+    (tmp_path / "t.json").write_text(
+        json.dumps([{"ahj": "Phoenix city", "aliases": ["Phoenix"]}, {"ahj": "B", "aliases": []}]),
+        encoding="utf-8",
+    )
+    assert list(iter_targets(resolve_targets_spec("t.json", tmp_path))) == [
+        {"ahj": "Phoenix city", "aliases": ["Phoenix"]},
+        {"ahj": "B"},
+    ]
+
+
+@pytest.mark.parametrize(
+    "spec,fields,match",
+    [
+        ("t.csv", None, r"t\.csv:2: invalid alias ''"),
+        ([{"ahj": "a", "aliases": [" - "]}], None, r"targets\[0\]: invalid alias ' - '"),
+        ([{"ahj": "a", "aliases": [3]}], None, r"targets\[0\]: invalid alias 3"),
+        ([{"ahj": "a", "aliases": "a"}], None, r"targets\[0\]: 'aliases' must be a list"),
+        ([{"ahj": "a", "aliases": ["b"]}], ["ahj", "aliases"], r"partition_by names target"),
+        ([{"ahj": "a", "urls": ["https://a.gov"]}], ["urls"], r"partition_by names target"),
+        (
+            {"cross_product": {"dimensions": [{"name": "aliases", "values": [["a"]]}]}},
+            None,
+            r"dimensions\[0\]: 'aliases' is row-owned",
+        ),
+        (
+            {
+                "cross_product": {
+                    "dimensions": [{"name": "alias", "dataset": "d.csv", "column": "aliases"}]
+                }
+            },
+            None,
+            r"dimensions\[0\]: 'aliases' is row-owned",
+        ),
+    ],
+)
+def test_invalid_aliases_fail(tmp_path: Path, spec, fields, match):
+    (tmp_path / "t.csv").write_text("ahj,aliases\na,b||c\n", encoding="utf-8")
+    (tmp_path / "d.csv").write_text("ahj,aliases\na,b\n", encoding="utf-8")
+    with pytest.raises(TargetSpecError, match=match):
+        resolve_targets_spec(spec, tmp_path, fields)
+
+
+def test_aliases_never_change_target_identity():
+    plain = {"state": "AZ", "ahj": "Phoenix city"}
+    aliased = {**plain, "aliases": ["Phoenix"]}
+    assert target_identity(aliased) == target_identity(plain) == plain
+    assert identify_target(aliased) == identify_target(plain)
+    assert identify_target(aliased, ["state", "ahj"]) == identify_target(plain, ["state", "ahj"])
