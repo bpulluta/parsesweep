@@ -44,6 +44,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   re-extract once (paid). Adding the `aliases` column causes one local compile rebuild
   (no LLM calls). No regrade, no rediscovery.
 
+### Fixed (concurrent PDF OCR)
+- Raster-page OCR is now serialized process-wide. Discovery reads PDFs on a thread pool, and
+  concurrent OCR collided in Leptonica (`Attempt to use Leptonica from 2 threads at once!`) or
+  in the process-global stderr swap (`[Errno 9] Bad file descriptor`). The first error dropped
+  the whole document's text (reviewed as `skipped_unreadable`); the second left raster pages
+  `unreadable`. Native-text pages still read in parallel.
+- Cache impact: none invalidated. Failed reads were never cached: the raw-OCR page cache stores
+  only successful OCR, the `.text/` cache never stores PDF reads, and unreadable documents
+  write no review grade. Affected scanned PDFs are re-read on the next run; documents
+  previously skipped as unreadable are graded then (normal review calls for those documents
+  only), and partial extraction records are re-extracted as before. Other documents keep their
+  cached grades and extractions, including a grade made from a partially OCR'd document (the
+  review cache is keyed by source content, not text), so no domain is regraded.
+
 ### Added (per-cell support in compiled evidence)
 - Every cell of the compiled roster `evidence` JSON now carries `support`: the number of
   distinct nonblank recorded source URLs among the retained observations that agree with the
