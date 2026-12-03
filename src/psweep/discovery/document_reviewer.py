@@ -40,7 +40,7 @@ from .constants import (
     DEFAULT_REVIEW_PREFER_NEWEST,
 )
 from .targets import target_identity
-from .review_policy import iter_review_scopes, validate_review_policy
+from .review_policy import iter_review_scopes, render_review_scope, validate_review_policy
 from .urls import redact_url, redact_urls_in_text
 from .validators import ContentSampler
 import contextlib
@@ -1252,19 +1252,40 @@ class DocumentReviewer:
         gradable = [r for r in downloads if r.get("status") == "downloaded" and r.get("path")]
         if not gradable:
             return downloads, notes
+        held: list[dict[str, Any]] = []
+        try:
+            render_review_scope(self._description, self._coverage, {})
+        except ValueError:
+            # Shared-scope records have no target fields to render the review scope from.
+            held = [record for record in gradable if not record.get("target_metadata")]
+            gradable = [record for record in gradable if record.get("target_metadata")]
         # Validate every rendered description before client setup or record mutation.
-        scopes = list(
-            iter_review_scopes(
-                self._description,
-                self._context_fields,
-                self._coverage,
-                (record.get("target_metadata") or {} for record in gradable),
+        scopes = (
+            list(
+                iter_review_scopes(
+                    self._description,
+                    self._context_fields,
+                    self._coverage,
+                    (record.get("target_metadata") or {} for record in gradable),
+                )
             )
+            if gradable
+            else []
         )
-        for record, (description, coverage_map) in zip(gradable, scopes, strict=True):
+        for record in (*held, *gradable):
             for field in tuple(record):
                 if field.startswith("review_"):
                     record.pop(field)
+        for record in held:
+            self._mark_review_failure(
+                record,
+                ReviewError(
+                    "shared-scope document cannot be graded: "
+                    "document_description or coverage requires target fields",
+                    retryable=False,
+                ),
+            )
+        for record, (description, coverage_map) in zip(gradable, scopes, strict=True):
             record[FIELD_REVIEW_SELECTED] = False
             metadata = record.get("target_metadata") or {}
             target_key = str(record.get("target_id") or record.get("target_label") or "_")

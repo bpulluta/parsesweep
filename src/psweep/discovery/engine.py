@@ -1934,13 +1934,19 @@ class DiscoveryEngine:
         """Keep downloads focused on viable discovered candidates.
 
         Simplification rule:
-        - Always honor explicitly configured URLs.
-        - For discovered candidates, skip low-confidence rejected items by default.
+        - Always honor explicitly configured URLs and crawled links (already
+          scoped by the crawl settings and graded by document review).
+        - For search-result candidates, skip low-confidence rejected items by default.
         """
         if not candidates:
             return [], []
 
-        discovered = [c for c in candidates if c.source != CONFIGURED_SOURCE]
+        def _passes_through(candidate: DiscoveryCandidate) -> bool:
+            return (
+                candidate.source == CONFIGURED_SOURCE or ROUTE_REASON_CRAWLED in candidate.reasons
+            )
+
+        discovered = [c for c in candidates if not _passes_through(c)]
 
         # Group discovered by target identity; compute viability per target, not globally.
         # This ensures one target's strong candidate doesn't silence another target's safety net.
@@ -1958,7 +1964,7 @@ class DiscoveryEngine:
         filtered: list[DiscoveryCandidate] = []
         rejected_skipped = 0
         for candidate in candidates:
-            if candidate.source == CONFIGURED_SOURCE:
+            if _passes_through(candidate):
                 filtered.append(candidate)
                 continue
 

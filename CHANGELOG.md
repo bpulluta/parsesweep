@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed (crawled links in search-driven discovery)
+- Crawled links are now downloaded even when their target also has search results. Before,
+  every crawled link scored below the search-result quality bar and was silently skipped
+  whenever the same target had a viable search result, so only links from target-less
+  pages survived. Crawl selection filters and budgets still apply; review grades them.
+- A link crawled from a shared `discovery.sources` page no longer aborts review for the
+  whole run when `document_description` or `coverage` needs target fields. That document
+  is held (`review_failed`, not retryable, not curated) with the reason
+  `shared-scope document cannot be graded`; every other document is graded as usual.
+- Impact: domains that combine search with `crawl.max_depth > 0` now download and grade
+  crawled links (more downloads and review calls). Review cache keys are unchanged, so
+  existing documents are not regraded. No extraction cache impact.
+
 ### Added (per-cell support in compiled evidence)
 - Every cell of the compiled roster `evidence` JSON now carries `support`: the number of
   distinct nonblank recorded source URLs among the retained observations that agree with the
