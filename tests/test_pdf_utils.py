@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import os
+import threading
+import time
 from collections import UserList
+from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 
 import pytest
@@ -138,6 +142,41 @@ def test_pypdf_fallback_honors_range_and_reports_clamped_scope(tmp_path, monkeyp
     assert meta["page_ranges"] == ((2, 3),)
     assert meta["page_count"] == 3
     assert meta["used_ocr"] is False
+
+
+def test_ocr_is_serialized_across_threads():
+    """Concurrent OCR must never overlap: Leptonica and the fd-2 swap are process-global."""
+    workers = 4
+    start = threading.Barrier(workers)
+    guard = threading.Lock()
+    active = [0]
+
+    class ExclusivePage(_Page):
+        def get_textpage_ocr(self):
+            with guard:
+                active[0] += 1
+                overlapped = active[0] > 1
+            try:
+                if overlapped:
+                    raise RuntimeError("Attempt to use Leptonica from 2 threads at once!")
+                time.sleep(0.05)
+                return object()
+            finally:
+                with guard:
+                    active[0] -= 1
+
+    def run(index):
+        start.wait()
+        return pdf_utils._ocr_page(ExclusivePage(ocr=f"page {index}"))
+
+    saved_stderr = os.dup(2)
+    try:
+        with ThreadPoolExecutor(workers) as pool:
+            results = list(pool.map(run, range(workers)))
+    finally:
+        os.dup2(saved_stderr, 2)
+        os.close(saved_stderr)
+    assert results == [f"page {index}" for index in range(workers)]
 
 
 def test_ocr_honors_range_and_applies_corrections_to_ocr_pages(tmp_path, monkeypatch):
