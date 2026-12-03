@@ -1257,6 +1257,36 @@ def test_source_only_default_keep_top_keeps_a_single_permit(tmp_path):
     assert sum(r["review_selected"] for r in records) == 1
 
 
+def test_shared_record_under_a_target_template_is_held_and_the_batch_still_grades(tmp_path):
+    [shared] = _shared_records(tmp_path, ["shared.pdf"])
+    bound = _record(tmp_path, "bound.pdf", "A")
+    reviewer = DocumentReviewer(
+        document_description="Records for {label}", deduplicate_redundant=False
+    )
+    _stub_grades(reviewer, {n: _primary() for n in ("shared.pdf", "bound.pdf")})
+    graded, grade = [], reviewer._grade
+    reviewer._grade = lambda p, **kw: graded.append(Path(p).name) or grade(p, **kw)
+    reviewer.review([shared, bound], [])
+    assert graded == ["bound.pdf"]
+    assert bound["review_selected"] and not bound.get("review_failed")
+    assert shared["review_failed"] and shared["review_retryable"] is False
+    assert shared["review_error"] == (
+        "shared-scope document cannot be graded: "
+        "document_description or coverage requires target fields"
+    )
+    assert not record_is_curated(shared, review_ran=True)
+
+
+def test_target_record_missing_a_template_field_fails_before_client_setup(tmp_path):
+    record = _record(tmp_path, "a.pdf", "A")
+    record["target_metadata"] = {"other": "A"}
+    reviewer = DocumentReviewer(document_description="Records for {label}")
+    reviewer._ensure_client = pytest.fail  # type: ignore[method-assign]
+    with pytest.raises(ValueError, match=r"targets\[0\]: Missing required template token: label"):
+        reviewer.review([record], [])
+    assert not any(field.startswith("review_") for field in record)
+
+
 # --- Step 12b R1: diagnosable grounding failures -------------------------------------------
 
 

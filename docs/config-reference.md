@@ -170,6 +170,10 @@ dropped from candidate URLs.
 When `max_depth > 0`, every HTML candidate (configured URL or search result) is
 fetched once to look for links; crawled links are ordinary candidates, except
 query variants of a configured page (its pagination), which belong to that page.
+Crawled links are downloaded regardless of the search-result quality bar (selection
+filters and budgets still apply) and graded by document review. Links crawled from
+shared `sources` cannot be graded against a target-templated `document_description`
+(or `coverage`) and are held, not curated, with that reason.
 
 ### `runtime` and `retry_policy`
 
