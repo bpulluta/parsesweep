@@ -157,6 +157,19 @@ def _reference_cell(source: Source, field: str, row: dict, titles: dict[str, str
     return Cell(value, None, None, False, assessed)
 
 
+def csv_chunks(path: Path, usecols, *, skip_blank_lines=True):
+    """Read only the requested CSV columns, including arbitrarily long evidence fields."""
+    return pd.read_csv(
+        path,
+        dtype=str,
+        keep_default_na=False,
+        encoding="utf-8-sig",
+        usecols=usecols,
+        chunksize=_CHUNK,
+        skip_blank_lines=skip_blank_lines,
+    )
+
+
 def _frames(
     source: Source,
     fields: Sequence[str],
@@ -167,14 +180,7 @@ def _frames(
     names = {titles.get(f, f): f for f in fields}
     if source.role == "reference":
         names.update({title: f for f, title in _assessment_columns(source, fields, titles).items()})
-    with pd.read_csv(
-        source.path,
-        dtype=str,
-        keep_default_na=False,
-        encoding="utf-8-sig",
-        usecols=list(names),
-        chunksize=_CHUNK,
-    ) as reader:
+    with csv_chunks(source.path, list(names)) as reader:
         for raw_chunk in reader:
             chunk = raw_chunk.rename(columns=names).map(
                 lambda raw: _clean(raw, reference=source.role == "reference")

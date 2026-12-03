@@ -904,6 +904,13 @@ manual evidence without a URL can populate a valid cell with `support: 0`.
 Compare counts only within the same resolver and group settings, and look at
 the sources.
 
+For an evidence field, `citations` lists distinct `{url, quote}` pairs from
+observations that support its selected value (under reconciliation, the selected
+atomic unit). The representative pair comes first when it has both a URL and a
+quote. Blank URLs or quotes do not form citations. Use the field's pairs for
+attribution: the row-wide `sources` can include documents that support other
+fields.
+
 `confidence` is a row-level flag, not a quality score, and it is not derived
 from `support`. Without reconciliation it is the lowest level over the populated
 cells: `high` when two or more recorded sources agree, `medium` for one, `low`
@@ -915,7 +922,10 @@ the weakest unit's source agreement. Manual or blank-URL sources still count
 toward this existing bookkeeping, which is why it can differ from `support`.
 
 Excel batches above 1,048,575 rows or with cells over 32,767 characters fail
-before export; use CSV for large outputs.
+before export, with one exception: if only the added `citations` make a roster
+evidence cell too large, the cell retains the representative evidence and its
+comment points to the full JSON on a separate worksheet. CSV keeps the full
+JSON in the cell. Prefer CSV for bulk evidence.
 
 ### Optional evidence reconciliation
 

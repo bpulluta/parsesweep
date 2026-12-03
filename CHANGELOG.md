@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added (field-level citations in roster output)
+- Compiled roster evidence fields retain distinct URL/quote pairs from agreeing
+  observations, so consumers can attribute each value without guessing from
+  row-wide sources. The representative evidence, winner, support, confidence
+  and validation judge inputs are unchanged.
+- Roster tables rebuild once on the new compile fingerprint. This does not
+  invalidate extraction, discovery, review grades or cached reconciliation
+  decisions; rows-mode tables are unaffected.
+
 ### Added (per-cell support in compiled evidence)
 - Every cell of the compiled roster `evidence` JSON now carries `support`: the number of
   distinct nonblank recorded source URLs among the retained observations that agree with the
