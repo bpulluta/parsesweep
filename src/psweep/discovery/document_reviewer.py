@@ -1207,7 +1207,7 @@ class DocumentReviewer:
     def _next_complement(
         self, candidates: list[dict[str, Any]], covered: Counter[str]
     ) -> dict[str, Any]:
-        """Greedy new coverage, then grade, then labels held by fewer selected documents.
+        """Greedy new coverage, grade, same-scope date, then labels held by fewer selections.
 
         ``covered`` counts the selected documents carrying each label. With
         prefer_newest, provably older editions never win.
@@ -1226,8 +1226,12 @@ class DocumentReviewer:
 
         def score(record):
             labels = record["review_evidence"]["coverage"]
-            gain = sum(Fraction(1, 1 + covered[label]) for label in labels)
-            return (len(labels.keys() - covered), record[FIELD_REVIEW_RELEVANCE], gain)
+            return (len(labels.keys() - covered), record[FIELD_REVIEW_RELEVANCE])
+
+        def gain(record):
+            return sum(
+                Fraction(1, 1 + covered[label]) for label in record["review_evidence"]["coverage"]
+            )
 
         best_score = max(map(score, candidates))
         tied = [record for record in candidates if score(record) == best_score]
@@ -1244,6 +1248,8 @@ class DocumentReviewer:
             if len(scopes) == 1 and all(dates) and len({d["precision"] for d in dates}) == 1:
                 newest = max(d["value"] for d in dates)
                 tied = [r for r in tied if r["review_evidence"]["source_date"]["value"] == newest]
+        best_gain = max(map(gain, tied))
+        tied = [record for record in tied if gain(record) == best_gain]
         return min(tied, key=lambda r: (self._record_source_url(r), str(r.get("path") or "")))
 
     def review(

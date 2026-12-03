@@ -41,10 +41,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed (coverage-balanced review selection ties)
 - With `document_review.coverage`, once every configured label was covered, equally graded
   candidates tied and the alphabetically first URL won, so single-label pages could take
-  `keep_top` slots ahead of multi-label primary documents. Such ties now prefer documents
-  whose labels are carried by fewer already-selected documents (each label adds
-  1/(1 + selections already carrying it)); the URL/path tie-break remains last. Selection is
-  unchanged where new coverage or grade already decided, and for domains without coverage.
+  `keep_top` slots ahead of multi-label primary documents. The order is now new coverage,
+  grade, the same-scope newest-date tie-break, then documents whose labels are carried by
+  fewer already-selected documents (each label adds 1/(1 + selections already carrying
+  it)), then the URL/path tie-break. Selection is unchanged where new coverage, grade or
+  date already decided, and for domains without coverage.
 - Cache impact: no review regrade and no rediscovery. On the next `discover` run, domains
   with `document_review.coverage` and tied grades may select different curated documents;
   newly selected documents are extracted once (paid).

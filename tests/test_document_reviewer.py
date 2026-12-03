@@ -1082,8 +1082,11 @@ def test_greedy_coverage_retains_complementary_sources_before_provenance(tmp_pat
     assert [r["review_selected"] for r in records] == [True, False, True]
 
 
-def _select(tmp_path, docs, *, keep_top, coverage=None):
-    """Review stubbed docs ``(url, labels, relevance)``; return selected URLs in input order."""
+def _select(tmp_path, docs, *, keep_top, coverage=None, dates=None):
+    """Review stubbed same-scope docs ``(url, labels, relevance)``; return selected URLs.
+
+    ``dates`` maps a URL to its day-precision source date.
+    """
     records = []
     grades = {}
     for index, (url, _labels, relevance) in enumerate(docs):
@@ -1098,10 +1101,24 @@ def _select(tmp_path, docs, *, keep_top, coverage=None):
     _stub_grades(reviewer, grades)
     for index, (url, labels, _relevance) in enumerate(docs):
         evidence = grades[f"{index}.txt"]["evidence"]
-        evidence["scope"]["value"] = url
         evidence["coverage"] = {label: {"quote": "dummy"} for label in labels}
+        if url in (dates or {}):
+            evidence["source_date"] = {"value": dates[url], "precision": "day", "quote": "dummy"}
     reviewer.review(records, [])
     return [r["url"] for r in records if r["review_selected"]]
+
+
+def test_same_scope_newest_date_outranks_coverage_balance(tmp_path):
+    docs = [
+        ("https://first.gov/doc", ("a", "b"), 1.0),
+        ("https://old.gov/doc", ("a", "b"), 0.75),
+        ("https://new.gov/doc", ("a",), 0.75),
+    ]
+    dates = {"https://old.gov/doc": "2020-01-01", "https://new.gov/doc": "2024-01-01"}
+    assert _select(tmp_path, docs, keep_top=2, coverage=("a", "b"), dates=dates) == [
+        "https://first.gov/doc",
+        "https://new.gov/doc",
+    ]
 
 
 def test_tied_grades_balance_coverage_instead_of_url_order(tmp_path):
