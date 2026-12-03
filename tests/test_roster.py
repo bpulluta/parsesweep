@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import time
 
 import pytest
@@ -17,13 +18,16 @@ from psweep.extraction.roster import (
     QuoteRows,
     Roster,
     batch,
+    batch_local,
     candidate_hash,
     candidates_block,
     load_roster,
     roster_fields,
+    scan_alias_windows,
     scan_candidates,
     verify_quotes,
 )
+from psweep.extraction.section_locator import _TXT_CHUNK_CHARS, split_text_sections
 from psweep.extraction.schema_utils import evidence_paths
 from psweep.extraction.text_processor import calculate_completeness
 from psweep.utils.schema_metadata import SchemaMetadata
@@ -434,3 +438,185 @@ def test_without_rows_or_evidence_nothing_is_checked():
 )
 def test_elided_quotes_match_their_parts_in_order(quote, present):
     assert quote_present(quote, ROWS_TEXT) is present
+
+
+ALIAS_ROWS = [
+    {"state": "AZ", "ahj": "Phoenix city", "aliases": ["Phoenix"]},
+    {"state": "CA", "ahj": "Visalia city", "aliases": ["Visalia"]},
+    {"state": "IL", "ahj": "Normal town", "aliases": ["Normal"]},
+]
+PHOENIX = identify_target(ALIAS_ROWS[0], FIELDS)
+PHOENIX_ROW = "Jurisdiction Name: Phoenix | Permitting: SolarAPP+ | State: AZ"
+
+
+def _without_aliases(rows):
+    return [{key: value for key, value in row.items() if key != "aliases"} for row in rows]
+
+
+@pytest.mark.parametrize(
+    "text,window",
+    [
+        (f"Locations\n{PHOENIX_ROW}\n", PHOENIX_ROW),
+        ("Find SolarAPP+\n\nPhoenix\nAZ\nPermitting\n", "Phoenix\nAZ\nPermitting"),
+        ("Phoenix\nArizona\nPermitting", "Phoenix\nArizona\nPermitting"),
+    ],
+)
+def test_alias_matches_first_cell_row_and_card(text, window):
+    assert scan_alias_windows(text, Roster.build(ALIAS_ROWS, FIELDS)) == [
+        (window, PHOENIX, "Phoenix")
+    ]
+    assert scan_candidates(text, Roster.build(_without_aliases(ALIAS_ROWS), FIELDS)) == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Jurisdiction Name: Bloomington | State: IL | Status: Normal",
+        "Jurisdiction Name: Phoenix | State: OR",
+        "Phoenix\nOR\nPermitting",
+        "Jurisdiction Name: Phoenix | State: AZ | Mailing State: OR",
+        "Jurisdiction Name: Phoenix | Permitting: SolarAPP+",
+        "City of Phoenix\nAZ\nCity of Phoenix, AZ issues permits online.",
+    ],
+)
+def test_alias_rejects_other_cells_wrong_state_and_prose(text):
+    assert scan_alias_windows(text, Roster.build(ALIAS_ROWS, FIELDS)) == []
+
+
+def test_alias_card_matches_across_section_boundary():
+    text = "x" * (_TXT_CHUNK_CHARS - len("Phoenix")) + "\n\nPhoenix\n\nAZ\n\nPermitting"
+    chunks = [chunk.to_text() for chunk in split_text_sections(text)]
+    assert not any("Phoenix" in chunk and "AZ" in chunk for chunk in chunks)
+    ((window, target_id, alias),) = scan_alias_windows(text, Roster.build(ALIAS_ROWS, FIELDS))
+    assert (window, target_id, alias) == ("Phoenix\nAZ\nPermitting", PHOENIX, "Phoenix")
+
+
+def test_alias_collisions_are_dropped_and_canonical_names_kept(caplog):
+    rows = [
+        {"state": "AZ", "ahj": "Alpha city", "aliases": ["Mesa"]},
+        {"state": "AZ", "ahj": "Beta town", "aliases": ["mesa"]},
+        {"state": "AZ", "ahj": "Gamma city", "aliases": ["Tempe", "Gamma"]},
+        {"state": "AZ", "ahj": "Tempe"},
+        {"state": "AZ", "ahj": "Peoria", "aliases": ["PEORIA"]},
+    ]
+    with caplog.at_level(logging.WARNING, logger="psweep.extraction.roster"):
+        roster = Roster.build(rows, FIELDS)
+    assert roster.aliases == {("gamma",): (identify_target(rows[2], FIELDS),)}
+    (warning,) = caplog.messages
+    assert "2 roster aliases" in warning and "mesa" in warning and "tempe" in warning
+    for name in ("Mesa", "Tempe"):
+        assert scan_alias_windows(f"Jurisdiction Name: {name} | State: AZ", roster) == []
+    assert _hits("Jurisdiction Name: Tempe | State: AZ", roster) == {
+        identify_target(rows[3], FIELDS)
+    }
+    assert _hits("Alpha city, AZ", roster) == {identify_target(rows[0], FIELDS)}
+
+
+def test_alias_requires_a_state_identity_field():
+    with pytest.raises(RuntimeConfigError, match="aliases but no state"):
+        Roster.build([{"ahj": "Phoenix city", "aliases": ["Phoenix"]}], ("ahj",))
+
+
+def test_alias_text_is_not_a_roster_name_for_state_evidence():
+    rows = [
+        {"state": "NY", "ahj": "New York city", "aliases": ["New York"]},
+        {"state": "NJ", "ahj": "Newark city"},
+    ]
+    text = "Permits for Newark city are filed in New York."
+    assert Roster.build(rows, FIELDS).states(text) == {"NY"}
+
+
+ALIAS_FREE_TEXT = "Survey\nPima County, AZ: permits online.\nBoulder County, CO: permits by mail.\n"
+ORIGIN_HASH = "02dbe4cdd7bc3ab3032303b4ca5210a07f6359da028f53476a9e31f31cb45a70"
+ORIGIN_BLOCK = (
+    "=== ROSTER CANDIDATES (added by ParseSweep; not part of the source document) ===\n"
+    "Emit items only for these identities, copying state, ahj verbatim:\n"
+    '{"state": "CO", "ahj": "Boulder County"}\n'
+    '{"state": "AZ", "ahj": "Pima County"}\n'
+    "=== END ROSTER CANDIDATES ===\n\n"
+)
+
+
+@pytest.mark.parametrize(
+    "rows", [ROWS, [{**row, "aliases": ["Pima Cty"]} if row is ROWS[1] else row for row in ROWS]]
+)
+def test_alias_free_document_is_byte_identical(rows):
+    roster = Roster.build(rows, FIELDS)
+    assert scan_alias_windows(ALIAS_FREE_TEXT, roster) == []
+    candidates = scan_candidates(ALIAS_FREE_TEXT, roster)
+    ids = sorted(set().union(*(ids for _, ids in candidates)))
+    assert candidate_hash(roster, ids) == candidate_hash(roster, ids, []) == ORIGIN_HASH
+    assert candidates_block(roster, ids) == candidates_block(roster, ids, []) == ORIGIN_BLOCK
+    assert batch(candidates, 40) == [
+        ("Survey\nPima County, AZ: permits online.", ids),
+        ("Boulder County, CO: permits by mail.", ids),
+    ]
+
+
+def test_alias_hits_move_the_hash_and_print_a_local_hint():
+    roster = Roster.build(ALIAS_ROWS, FIELDS)
+    text = f"{PHOENIX_ROW}\nJurisdiction Name: Phx | State: AZ\nVisalia city, CA"
+    windows = scan_alias_windows(text, roster)
+    other = scan_alias_windows(text, Roster.build([{**ALIAS_ROWS[0], "aliases": ["Phx"]}], FIELDS))
+    ids = [PHOENIX, identify_target(ALIAS_ROWS[1], FIELDS)]
+    assert (
+        len(
+            {
+                candidate_hash(roster, ids),
+                *(candidate_hash(roster, ids, w) for w in (windows, other)),
+            }
+        )
+        == 3
+    )
+    block = candidates_block(roster, ids, windows)
+    assert '"ahj": "Phoenix city"} (listed in this source as "Phoenix")\n' in block
+    assert '"ahj": "Visalia city"}\n' in block
+    assert "listed in this source" not in candidates_block(roster, ids)
+
+
+def _local_batches(roster, text, max_context, prefix):
+    spans, windows = scan_candidates(text, roster), scan_alias_windows(text, roster)
+    batches = batch_local(roster, spans, windows, max_context, prefix)
+    for batch_text, ids in batches:
+        assert len(batch_text) + len(candidates_block(roster, ids, windows)) + prefix <= max_context
+    return batches
+
+
+def test_alias_batches_fit_and_keep_their_own_ids_on_a_1000_row_listing():
+    rows = [
+        {"state": "AZ", "ahj": f"Town {number:04d} city", "aliases": [f"Town {number:04d}"]}
+        for number in range(1000)
+    ]
+    roster = Roster.build(rows, FIELDS)
+    names = {identify_target(row, FIELDS): row["aliases"][0] for row in rows}
+    text = "Locations\n" + "\n".join(
+        f"Jurisdiction Name: {name} | Permitting: Yes | State: AZ" for name in names.values()
+    )
+    batches = _local_batches(roster, text, 6_000, 120)
+    assert len(batches) > 1
+    seen = []
+    for text, ids in batches:
+        own = {tid for tid, name in names.items() if f"Jurisdiction Name: {name} |" in text}
+        assert set(ids) == own
+        seen.extend(ids)
+    assert sorted(seen) == sorted(names)
+
+
+def test_oversized_canonical_span_pieces_keep_only_their_own_names():
+    rows = [{"state": "AZ", "ahj": f"Town {number:02d} County"} for number in range(40)]
+    roster = Roster.build(rows, FIELDS)
+    text = "Fees\n" + "\n".join(
+        f"Town {number:02d} County: residential ${number}00, commercial ${number}50, online"
+        for number in range(40)
+    )
+    batches = _local_batches(roster, text, 3_000, 50)
+    assert len(batches) > 1
+    for text, ids in batches:
+        assert set(ids) == {identify_target(row, FIELDS) for row in rows if row["ahj"] in text}
+
+
+def test_item_whose_block_exhausts_the_context_is_held():
+    roster = Roster.build(ALIAS_ROWS, FIELDS)
+    windows = scan_alias_windows(PHOENIX_ROW, roster)
+    with pytest.raises(ValueError, match="max_context"):
+        batch_local(roster, [], windows, 200, 50)

@@ -48,7 +48,17 @@ def value_key(value: Any) -> tuple[str, Any]:
 
 # Bump when the roster evidence envelope (per-cell keys) changes shape, so older
 # compiled tables are rebuilt. Not a paid-decision or extraction version.
-ROSTER_EVIDENCE_VERSION = 1
+ROSTER_EVIDENCE_VERSION = 2
+
+
+def citation_evidence(pairs: Iterable[tuple[Any, Any]]) -> dict:
+    """Keep distinct recorded pairs verbatim, in representative-first input order."""
+    distinct = dict.fromkeys(
+        (url, quote)
+        for url, quote in pairs
+        if isinstance(url, str) and url.strip() and isinstance(quote, str) and quote.strip()
+    )
+    return {"citations": [{"url": u, "quote": q} for u, q in distinct]} if distinct else {}
 
 
 def url_support(urls: Iterable[Any]) -> int:
@@ -106,6 +116,12 @@ def roster_extras(target: dict, roster: Roster, attributes: Iterable[str]) -> di
     return extra
 
 
+def evidence_json(evidence: dict) -> str:
+    """Keep JSON quotes lossless even when a source contains XML-forbidden characters."""
+    text = json.dumps(evidence, ensure_ascii=False, separators=(",", ":"))
+    return re.sub(r"[\ud800-\udfff\ufffe\uffff]", lambda m: f"\\u{ord(m[0]):04x}", text)
+
+
 def roster_row(
     row: dict, extras: dict, sources: Iterable[str], confidence: str, evidence: dict
 ) -> dict:
@@ -115,7 +131,7 @@ def roster_row(
         **extras,
         "sources": "; ".join(dict.fromkeys(url for url in sources if url)) or NA,
         "confidence": confidence,
-        "evidence": json.dumps(evidence, ensure_ascii=False, separators=(",", ":")),
+        "evidence": evidence_json(evidence),
     }
 
 
@@ -186,6 +202,10 @@ def compile_roster(
                 "support": url_support(urls),
                 **flags,
             }
+            if field in evidence:
+                cell_evidence[field].update(
+                    citation_evidence((c["url"], c["quote"]) for c in (first, *chosen))
+                )
             sources.extend(urls)
             confidence = min(confidence, level, key=_CONFIDENCE_RANK.__getitem__)
         with_evidence += bool(cell_evidence)

@@ -5,21 +5,82 @@ Excel export with professional formatting.
 Creates clean, readable Excel spreadsheets with proper styling.
 """
 
-import pandas as pd
+import json
 from pathlib import Path
+
+import pandas as pd
 from openpyxl import load_workbook
+from openpyxl.comments import Comment
 from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
 from openpyxl.utils import get_column_letter
 from psweep.utils.spreadsheet import literal_worksheet
+from .roster import evidence_json
 
 # Built-in defaults for column centering. These are the single source of truth
 # for the centering heuristic; a domain can override either one via
 # ``compilation.output.center_align_columns`` / ``center_align_max_length``
 # (see SchemaMetadata). When neither is configured, behavior is unchanged.
 DEFAULT_CENTER_ALIGN_MAX_LENGTH: float = 30.0
+EXCEL_MAX_CELL_CHARACTERS = 32_767
+ROSTER_EVIDENCE_HEADER = "psweep_roster_evidence_header"
 DEFAULT_CENTER_ALIGN_COLUMN_NAMES: frozenset[str] = frozenset(
     {"state", "county", "city", "type", "value", "unit", "date", "number"}
 )
+
+
+def fits_excel(text):
+    """Whether a string fits one Excel cell in UTF-16 code units."""
+    limit = EXCEL_MAX_CELL_CHARACTERS
+    return len(text) <= limit // 2 or (
+        len(text) <= limit and len(text.encode("utf-16-le")) <= 2 * limit
+    )
+
+
+def representative_if_overflow(full):
+    """Return the original representative envelope only for citation-induced overflow."""
+    if not isinstance(full, str) or fits_excel(full):
+        return None
+    try:
+        evidence = json.loads(full)
+    except ValueError:
+        evidence = None
+    if isinstance(evidence, dict):
+        removed = False
+        for cell in evidence.values():
+            if isinstance(cell, dict) and isinstance(cell.get("citations"), list):
+                del cell["citations"]
+                removed = True
+        if removed:
+            compact = evidence_json(evidence)
+            if fits_excel(compact):
+                return compact
+    raise ValueError(
+        f"Excel cells support at most {EXCEL_MAX_CELL_CHARACTERS:,} UTF-16 code units; "
+        "select CSV to preserve evidence. No export was written."
+    )
+
+
+def _write_full_evidence(workbook, overflow):
+    """Keep the workbook self-contained; comments locate verbatim, literal text chunks."""
+    sheet = None
+    next_row = 1
+    chunk_size = EXCEL_MAX_CELL_CHARACTERS // 2  # safe even for non-BMP characters
+    for (row, column), full in overflow.items():
+        locations = []
+        for offset in range(0, len(full), chunk_size):
+            if sheet is None or next_row > 1_048_576:
+                sheet = workbook.create_sheet("Full evidence")
+                next_row = 1
+            if offset == 0 or next_row == 1:
+                locations.append(f"'{sheet.title}'!A{next_row}")
+            cell = sheet.cell(next_row, 1, full[offset : offset + chunk_size])
+            cell.data_type = "s"
+            next_row += 1
+            if next_row > 1_048_576 or offset + chunk_size >= len(full):
+                locations[-1] += f":A{next_row - 1}"
+        workbook["Data"].cell(row, column).comment = Comment(
+            "Full evidence JSON (concatenate in order): " + ", ".join(locations), "ParseSweep"
+        )
 
 
 class ExcelFormatter:
@@ -86,6 +147,15 @@ class ExcelFormatter:
 
         # Sanitize all string values to remove Excel-illegal characters
         df_clean = df.copy()
+        overflow = {}
+        evidence_column = df.attrs.get(ROSTER_EVIDENCE_HEADER)
+        if evidence_column is not None and evidence_column in df.columns:
+            column = df.columns.get_loc(evidence_column)
+            for row, full in enumerate(df[evidence_column]):
+                compact = representative_if_overflow(full)
+                if compact is not None:
+                    df_clean.iloc[row, column] = compact
+                    overflow[row + 2, column + 1] = full
         for col in df_clean.columns:
             df_clean[col] = df_clean[col].apply(self._sanitize_for_excel)
 
@@ -109,6 +179,7 @@ class ExcelFormatter:
         if auto_width:
             self._apply_column_widths(ws, center_aligned_cols)
         self._freeze_header(ws, freeze_columns)
+        _write_full_evidence(wb, overflow)
 
         # Save
         wb.save(output_path)

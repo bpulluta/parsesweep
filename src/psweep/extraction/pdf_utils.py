@@ -6,6 +6,7 @@ import json
 import logging
 import os
 import re
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -45,6 +46,7 @@ OCR_PAGE_VERSION = "ocr-page-v1"
 # joined page text; bump it when those rules change what a page contributes.
 PAGE_REPRESENTATION_VERSION = "pdf-pages-v1"
 RENDER_DPI = 144  # legible small print without oversized images
+_OCR_LOCK = threading.Lock()
 
 
 def _sha(text: str) -> str:
@@ -246,8 +248,12 @@ def _quiet_tesseract():
 
 
 def _ocr_page(page) -> str:
-    """OCR raster areas of one page, merged with its native text layer."""
-    with _quiet_tesseract():
+    """OCR raster areas of one page, merged with its native text layer.
+
+    Serialized process-wide: Leptonica rejects concurrent use and the stderr
+    silencing swaps the process-global fd 2.
+    """
+    with _OCR_LOCK, _quiet_tesseract():
         textpage = page.get_textpage_ocr()
         return (page.get_text(textpage=textpage) if textpage else "") or ""
 

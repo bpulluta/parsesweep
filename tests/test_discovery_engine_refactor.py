@@ -186,6 +186,27 @@ def test_crawl_connector_failure_keeps_candidates(monkeypatch):
     assert any("Crawl failed" in n for n in notes)
 
 
+def test_crawled_links_bypass_the_search_result_download_bar(monkeypatch):
+    """Crawl settings already scope crawled links; review grades them, not the URL score."""
+    hub = "https://county.gov/hub"
+    child = "https://county.gov/codes/a.pdf"
+    weak = "https://elsewhere.example/x.pdf"
+    fake = _FakeConnector(
+        [DiggerArtifact(url=child, source="http_digger", metadata={"source_url": hub})]
+    )
+    monkeypatch.setattr(engine_mod, "resolve_digger_connector", lambda _p: fake)
+    target = {"source": "serpapi", "target_id": "t1", "target_metadata": {"label": "cty"}}
+    routed, *_ = DiscoveryEngine()._crawl_candidates(
+        request=_base_request(max_depth=1),
+        candidates=[_candidate(hub, **target), _candidate(weak, score=CandidateScore(), **target)],
+    )
+    assert routed[-1].reasons == [ROUTE_REASON_CRAWLED]
+    assert routed[-1].score.acceptance_class() == "rejected"
+    kept, notes = DiscoveryEngine._filter_candidates_for_download(routed)
+    assert [c.url for c in kept] == [hub, child]
+    assert "skipped 1 rejected discovered candidate(s)" in notes[0]
+
+
 # ---------------------------------------------------------------------------
 # 2. Post-review retry cap
 # ---------------------------------------------------------------------------

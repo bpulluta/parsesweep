@@ -1082,6 +1082,93 @@ def test_greedy_coverage_retains_complementary_sources_before_provenance(tmp_pat
     assert [r["review_selected"] for r in records] == [True, False, True]
 
 
+def _select(tmp_path, docs, *, keep_top, coverage=None, dates=None):
+    """Review stubbed same-scope docs ``(url, labels, relevance)``; return selected URLs.
+
+    ``dates`` maps a URL to its day-precision source date.
+    """
+    records = []
+    grades = {}
+    for index, (url, _labels, relevance) in enumerate(docs):
+        records.append({**_record(tmp_path, f"{index}.txt", "A"), "url": url})
+        grades[f"{index}.txt"] = _equal_grade(relevance)
+    reviewer = DocumentReviewer(
+        document_description="records",
+        keep_top=keep_top,
+        deduplicate_redundant=False,
+        coverage=coverage and {label: label for label in coverage},
+    )
+    _stub_grades(reviewer, grades)
+    for index, (url, labels, _relevance) in enumerate(docs):
+        evidence = grades[f"{index}.txt"]["evidence"]
+        evidence["coverage"] = {label: {"quote": "dummy"} for label in labels}
+        if url in (dates or {}):
+            evidence["source_date"] = {"value": dates[url], "precision": "day", "quote": "dummy"}
+    reviewer.review(records, [])
+    return [r["url"] for r in records if r["review_selected"]]
+
+
+def test_same_scope_newest_date_outranks_coverage_balance(tmp_path):
+    docs = [
+        ("https://first.gov/doc", ("a", "b"), 1.0),
+        ("https://old.gov/doc", ("a", "b"), 0.75),
+        ("https://new.gov/doc", ("a",), 0.75),
+    ]
+    dates = {"https://old.gov/doc": "2020-01-01", "https://new.gov/doc": "2024-01-01"}
+    assert _select(tmp_path, docs, keep_top=2, coverage=("a", "b"), dates=dates) == [
+        "https://first.gov/doc",
+        "https://new.gov/doc",
+    ]
+
+
+def test_tied_grades_balance_coverage_instead_of_url_order(tmp_path):
+    wiki = "https://en.wikipedia.org/wiki/"
+    docs = [
+        ("https://a.gov/permit", ("fees", "process", "storage", "solarapp"), 0.75),
+        ("https://district.gov/map", ("district",), 0.75),
+        *((f"{wiki}{name}", ("district",), 0.75) for name in ("A", "B", "C")),
+        ("https://neep.org/list", ("process",), 0.75),
+        ("https://www.city.gov/fees", ("district", "fees", "process"), 0.75),
+        ("https://www.city.gov/solarapp", ("district", "process", "solarapp"), 0.75),
+        ("https://www.city.gov/storage", ("district", "fees", "process", "storage"), 0.75),
+    ]
+    coverage = ("district", "fees", "process", "storage", "solarapp")
+    assert _select(tmp_path, docs, keep_top=6, coverage=coverage) == [
+        "https://a.gov/permit",
+        "https://district.gov/map",
+        f"{wiki}A",
+        "https://www.city.gov/fees",
+        "https://www.city.gov/solarapp",
+        "https://www.city.gov/storage",
+    ]
+
+
+def test_differing_grades_still_outrank_coverage_balance(tmp_path):
+    docs = [
+        ("https://a.gov/both", ("a", "b"), 1.0),
+        ("https://b.gov/narrow", ("a",), 1.0),
+        ("https://c.gov/broad", ("a", "b"), 0.75),
+    ]
+    assert _select(tmp_path, docs, keep_top=2, coverage=("a", "b")) == [
+        "https://a.gov/both",
+        "https://b.gov/narrow",
+    ]
+
+
+def test_selection_without_coverage_keeps_grade_then_url_order(tmp_path):
+    docs = [
+        ("https://c.gov/doc", (), 1.0),
+        ("https://a.gov/doc", (), 0.75),
+        ("https://b.gov/doc", (), 0.75),
+        ("https://d.gov/doc", (), 0.75),
+    ]
+    assert _select(tmp_path, docs, keep_top=3) == [
+        "https://c.gov/doc",
+        "https://a.gov/doc",
+        "https://b.gov/doc",
+    ]
+
+
 def test_coverage_descriptions_render_per_target_without_shared_mutation(tmp_path):
     record = _record(tmp_path, "a.txt", "A")
     reviewer = DocumentReviewer(
@@ -1255,6 +1342,36 @@ def test_source_only_default_keep_top_keeps_a_single_permit(tmp_path):
     _stub_grades(reviewer, {n: _primary() for n in names})
     reviewer.review(records, [])
     assert sum(r["review_selected"] for r in records) == 1
+
+
+def test_shared_record_under_a_target_template_is_held_and_the_batch_still_grades(tmp_path):
+    [shared] = _shared_records(tmp_path, ["shared.pdf"])
+    bound = _record(tmp_path, "bound.pdf", "A")
+    reviewer = DocumentReviewer(
+        document_description="Records for {label}", deduplicate_redundant=False
+    )
+    _stub_grades(reviewer, {n: _primary() for n in ("shared.pdf", "bound.pdf")})
+    graded, grade = [], reviewer._grade
+    reviewer._grade = lambda p, **kw: graded.append(Path(p).name) or grade(p, **kw)
+    reviewer.review([shared, bound], [])
+    assert graded == ["bound.pdf"]
+    assert bound["review_selected"] and not bound.get("review_failed")
+    assert shared["review_failed"] and shared["review_retryable"] is False
+    assert shared["review_error"] == (
+        "shared-scope document cannot be graded: "
+        "document_description or coverage requires target fields"
+    )
+    assert not record_is_curated(shared, review_ran=True)
+
+
+def test_target_record_missing_a_template_field_fails_before_client_setup(tmp_path):
+    record = _record(tmp_path, "a.pdf", "A")
+    record["target_metadata"] = {"other": "A"}
+    reviewer = DocumentReviewer(document_description="Records for {label}")
+    reviewer._ensure_client = pytest.fail  # type: ignore[method-assign]
+    with pytest.raises(ValueError, match=r"targets\[0\]: Missing required template token: label"):
+        reviewer.review([record], [])
+    assert not any(field.startswith("review_") for field in record)
 
 
 # --- Step 12b R1: diagnosable grounding failures -------------------------------------------

@@ -14,6 +14,8 @@ from datetime import datetime, timezone, UTC
 from functools import cache, partial
 from pathlib import Path
 
+from pandas.errors import EmptyDataError
+
 from psweep.compilation.roster import METADATA_COLUMNS
 from psweep.config import load_runtime_config_file, resolve_command_config
 from psweep.config.runtime_config_loader import resolve_compilation_metadata
@@ -29,7 +31,7 @@ from psweep.pipeline import (
 from psweep.security import validate_protected_paths
 from psweep.utils.file_io import artifact_sha256, atomic_write, publication_lock
 from psweep.utils.model_pricing import get_model_pricing
-from psweep.validation.align import Source, context_fields, align, columns
+from psweep.validation.align import Source, context_fields, align, columns, csv_chunks
 from psweep.validation.judge import judge as judge_items, judge_identity
 from psweep.validation.quality import failed_documents, model_quality
 from psweep.validation.tables import validate_tables
@@ -170,8 +172,11 @@ def _challenger(
 
 
 def _data_rows(path: Path) -> int:
-    with path.open(encoding="utf-8-sig", newline="") as handle:
-        return max(sum(1 for _ in csv.reader(handle)) - 1, 0)
+    try:
+        with csv_chunks(path, [0], skip_blank_lines=False) as reader:
+            return sum(len(chunk) for chunk in reader)
+    except EmptyDataError:
+        return 0
 
 
 def run_validation(
@@ -304,10 +309,17 @@ def _sample(ctx: dict, n: int, seed: int, notify: Notify) -> list[list[str]]:
     """Header plus the drawn units' rows, in table order."""
     cols, roster, settings = ctx["columns"], ctx["roster"], ctx["settings"]
     titles = cols.titles
+    # The pandas CSV parser truncates at raw NUL, which can collapse distinct unit IDs.
+    with ctx["table"].open("rb") as raw:
+        while block := raw.read(64 * 1024):
+            if b"\x00" in block:
+                raise ValueError(
+                    f"{ctx['table']} contains a raw NUL byte; cannot draw a blind sample"
+                )
     with ctx["table"].open(encoding="utf-8-sig", newline="") as handle:
-        reader = csv.reader(handle)
-        header = next(reader)
-        table = list(reader)
+        header = next(csv.reader(handle), None)
+    if not header:
+        raise ValueError(f"{ctx['table']} has no header row")
     if roster:
         known = {*titles.values(), *METADATA_COLUMNS}
         filled = [
@@ -320,8 +332,17 @@ def _sample(ctx: dict, n: int, seed: int, notify: Notify) -> list[list[str]]:
         filled = [titles[f] for f in scope]
         rest = [*settings["key_fields"], *cols.focus, *filter(None, [settings["quote_field"]])]
         blank = [titles[f] for f in rest if f not in scope]
-    at = [header.index(h) for h in filled]
-    units = list(dict.fromkeys(tuple(row[i] for i in at) for row in table))
+    if filled:
+        with csv_chunks(ctx["table"], filled, skip_blank_lines=False) as reader:
+            units = list(
+                dict.fromkeys(
+                    row
+                    for chunk in reader
+                    for row in chunk[filled].itertuples(index=False, name=None)
+                )
+            )
+    else:
+        units = [()] if _data_rows(ctx["table"]) else []
     if n > len(units):
         notify(f"--sample {n} exceeds the {len(units)} available units; writing {len(units)}")
     chosen = set(
