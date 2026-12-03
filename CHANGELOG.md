@@ -58,6 +58,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   cached grades and extractions, including a grade made from a partially OCR'd document (the
   review cache is keyed by source content, not text), so no domain is regraded.
 
+### Fixed (coverage-balanced review selection ties)
+- With `document_review.coverage`, once every configured label was covered, equally graded
+  candidates tied and the alphabetically first URL won, so single-label pages could take
+  `keep_top` slots ahead of multi-label primary documents. The order is now new coverage,
+  grade, the same-scope newest-date tie-break, then documents whose labels are carried by
+  fewer already-selected documents (each label adds 1/(1 + selections already carrying
+  it)), then the URL/path tie-break. Selection is unchanged where new coverage, grade or
+  date already decided, and for domains without coverage.
+- Cache impact: no review regrade and no rediscovery. On the next `discover` run, domains
+  with `document_review.coverage` and tied grades may select different curated documents;
+  newly selected documents are extracted once (paid).
+
 ### Added (per-cell support in compiled evidence)
 - Every cell of the compiled roster `evidence` JSON now carries `support`: the number of
   distinct nonblank recorded source URLs among the retained observations that agree with the
@@ -88,18 +100,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   it), so every document in that domain is extracted again once (paid). Afterwards the
   frozen phrases are part of each target-scoped record and locator identity, so editing a
   phrase re-extracts only that target. No regrade, no rediscovery.
-
-### Fixed (coverage-balanced review selection ties)
-- With `document_review.coverage`, once every configured label was covered, equally graded
-  candidates tied and the alphabetically first URL won, so single-label pages could take
-  `keep_top` slots ahead of multi-label primary documents. The order is now new coverage,
-  grade, the same-scope newest-date tie-break, then documents whose labels are carried by
-  fewer already-selected documents (each label adds 1/(1 + selections already carrying
-  it)), then the URL/path tie-break. Selection is unchanged where new coverage, grade or
-  date already decided, and for domains without coverage.
-- Cache impact: no review regrade and no rediscovery. On the next `discover` run, domains
-  with `document_review.coverage` and tied grades may select different curated documents;
-  newly selected documents are extracted once (paid).
 
 ### Fixed (model answers with raw control characters)
 - LLM answers whose JSON strings contain literal newlines or tabs (`Invalid control
