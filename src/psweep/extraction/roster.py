@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import re
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
-from itertools import pairwise
+from itertools import combinations, pairwise
 from typing import Any
 
 from psweep.config import RuntimeConfigError
@@ -25,6 +26,8 @@ _LABELLED_STATE = re.compile(
     re.MULTILINE,
 )
 _STATE_CODES = frozenset(US_STATES.values())
+_ROW_CELL = " | "
+logger = logging.getLogger(__name__)
 
 
 def _ngram_index(names: Iterable[tuple[str, Any]]) -> dict[tuple[str, ...], list]:
@@ -53,9 +56,52 @@ def _state_code(value: Any) -> str | None:
     return US_STATES.get(str(value or "").strip().lower())
 
 
+def _tokens(text: Any) -> tuple[str, ...]:
+    return tuple(normalize(text).split())
+
+
+def _alias_index(
+    names: dict[tuple[str, ...], list[str]],
+    own_names: dict[str, tuple[str, ...]],
+    aliases: dict[str, list[str]],
+    states: dict[str, frozenset[str]],
+) -> dict[tuple[str, ...], tuple[str, ...]]:
+    """Map alias tokens to their owners, dropping any alias that another target
+    in an overlapping state also claims as an alias or canonical name.
+    """
+    owners: dict[tuple[str, ...], list[str]] = {}
+    for target_id, values in aliases.items():
+        for tokens in dict.fromkeys(map(_tokens, values)):
+            if tokens != own_names[target_id]:
+                owners.setdefault(tokens, []).append(target_id)
+    index, dropped = {}, []
+    for tokens, ids in owners.items():
+        rivals = [*ids, *(other for other in names.get(tokens, ()) if other not in ids)]
+        if any(
+            states[first] & states[second]
+            for first, second in combinations(rivals, 2)
+            if first in ids
+        ):
+            dropped.append(" ".join(tokens))
+        else:
+            index[tokens] = tuple(sorted(ids))
+    if dropped:
+        logger.warning(
+            "Dropped %d roster aliases claimed by more than one target in a state "
+            "(they match nothing): %s",
+            len(dropped),
+            ", ".join(dropped[:5]),
+        )
+    return index
+
+
 @dataclass(frozen=True)
 class Roster:
-    """Target identities indexed by n-grams of their name field."""
+    """Target identities indexed by n-grams of their name field.
+
+    ``aliases`` maps exact alias tokens to their owners and is kept apart from
+    ``index``: aliases match only through :func:`scan_alias_windows`.
+    """
 
     fields: tuple[str, ...]
     targets: dict[str, dict[str, Any]]
@@ -63,17 +109,42 @@ class Roster:
     longest: int
     heads: frozenset[str]
     ambiguous: dict[str, frozenset[str]]
+    aliases: dict[tuple[str, ...], tuple[str, ...]]
+    alias_states: dict[str, frozenset[str]]
 
     @classmethod
     def build(cls, rows: Iterable[dict[str, Any]], fields: Sequence[str]) -> Roster:
         """Build a roster from target rows keyed by ``fields``."""
-        targets = {}
+        targets, aliases = {}, {}
         for row in rows:
             identity = target_identity(row, fields)
-            targets[identify_target(row, fields)] = identity
+            target_id = identify_target(row, fields)
+            targets[target_id] = identity
+            if row.get("aliases"):
+                aliases[target_id] = row["aliases"]
         index = _ngram_index(
             (identity[fields[-1]], target_id) for target_id, identity in targets.items()
         )
+        alias_states = {}
+        if aliases:
+            states = {
+                target_id: frozenset(map(_state_code, map(identity.get, fields[:-1]))) - {None}
+                for target_id, identity in targets.items()
+            }
+            missing = [targets[target_id] for target_id in aliases if not states[target_id]]
+            if missing:
+                message = (
+                    f"Targets with aliases but no state-valued identity field: {missing[:5]}; "
+                    "aliases need a state in discovery.partition_by"
+                )
+                raise RuntimeConfigError(message)
+            own_names = {
+                target_id: _tokens(targets[target_id][fields[-1]]) for target_id in aliases
+            }
+            aliases = _alias_index(index, own_names, aliases, states)
+            alias_states = {
+                target_id: states[target_id] for ids in aliases.values() for target_id in ids
+            }
         ambiguous = {
             target_id: frozenset(_state_code(targets[target_id][field]) for field in fields[:-1])
             - {None}
@@ -88,6 +159,8 @@ class Roster:
             longest=max(map(len, index), default=0),
             heads=frozenset(tokens[0] for tokens in index),
             ambiguous=ambiguous,
+            aliases=aliases,
+            alias_states=alias_states,
         )
 
     def key(self, item: dict[str, Any]) -> tuple:
@@ -247,6 +320,48 @@ def scan_candidates(text: str, roster: Roster) -> list[tuple[str, set[str]]]:
     return list(found.items())
 
 
+def _alias_states(line: str) -> set[str]:
+    """Codes of the state-labelled cells of a row (any value, so a foreign one rejects)."""
+    return {match.group(1) for match in _LABELLED_STATE.finditer(line)}
+
+
+def _card_state(line: str) -> str | None:
+    return line if line in _STATE_CODES else (_state_code(line) if len(line) > 2 else None)
+
+
+def scan_alias_windows(text: str, roster: Roster) -> list[tuple[str, str, str]]:
+    """Return ``(window, target_id, alias)`` alias hits in document order.
+
+    Runs on the whole document, before sectioning. An alias hits a labelled row
+    only through the row's first cell (``Label: <alias> | ... | State: AZ``) and
+    a card only as a line that is exactly the alias followed by a line that is
+    exactly a state; the state must be one of the owner's states, on that row or
+    card. ``alias`` is the name as written in the source.
+    """
+    if not roster.aliases:
+        return []
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    found = []
+    for number, line in enumerate(lines):
+        first, _, rest = line.partition(_ROW_CELL)
+        label, separator, value = first.partition(": ")
+        if rest and separator and label:
+            alias, window, states = value.strip(), line, _alias_states(line)
+        elif number + 1 < len(lines) and (state := _card_state(lines[number + 1])):
+            alias, window, states = line, None, {state}
+        else:
+            continue
+        owners = roster.aliases.get(_tokens(alias))
+        if not owners or not states:
+            continue
+        for target_id in owners:
+            if states <= roster.alias_states[target_id]:
+                if window is None:
+                    window = "\n".join(lines[number : _reach(lines, number, 1) + 1])
+                found.append((window, target_id, alias))
+    return found
+
+
 def _pieces(text: str, budget: int):
     """Split ``text`` at line boundaries into parts no longer than ``budget``."""
     while len(text) > budget:
@@ -272,24 +387,107 @@ def batch(candidates: list[tuple[str, set[str]]], budget: int) -> list[tuple[str
     return [("\n\n".join(texts), sorted(ids)) for texts, ids in batches]
 
 
-def candidate_hash(roster: Roster, target_ids: Iterable[str]) -> str:
-    """Stable hash of the candidate target identities."""
+def batch_local(
+    roster: Roster,
+    spans: list[tuple[str, set[str]]],
+    windows: list[tuple[str, str, str]],
+    max_context: int,
+    prefix_len: int,
+) -> list[tuple[str, list[str]]]:
+    """Group canonical spans, then alias windows, so each call fits ``max_context``.
+
+    A batch carries only its own items' ids, and its text, its own candidate
+    block and the ``prefix_len`` source-context prefix stay within
+    ``max_context``. An oversized span is split at line boundaries and each
+    piece keeps only the span ids whose name is on one of its lines.
+    """
+    hints, frame, lengths = _alias_hints(windows), len(candidates_block(roster, ())), {}
+
+    def block_len(ids: Iterable[str]) -> int:
+        for target_id in ids:
+            if target_id not in lengths:
+                lengths[target_id] = len(_candidate_line(roster, target_id, hints)) + 1
+        return frame + sum(map(lengths.get, ids))
+
+    items = [*spans, *((window, {target_id}) for window, target_id, _ in windows)]
+    pieces = []
+    for number, (text, ids) in enumerate(items):
+        room = max_context - prefix_len - block_len(ids)
+        if room <= 0:
+            message = (
+                f"roster candidates {sorted(ids)} alone exceed max_context ({max_context}); "
+                "raise extraction.max_context"
+            )
+            raise ValueError(message)
+        if len(text) <= room:
+            pieces.append((text, set(ids)))
+            continue
+        for piece in _pieces(text, room):
+            if number >= len(spans):
+                pieces.append((piece, set(ids)))
+            elif kept := ids & {
+                target_id
+                for line in piece.splitlines()
+                for target_id in _lookup(
+                    normalize(line).split(), roster.index, roster.longest, roster.heads
+                )
+            }:
+                pieces.append((piece, kept))
+    batches: list[tuple[list[str], set[str], int]] = []
+    for piece, ids in pieces:
+        if batches:
+            texts, owned, size = batches[-1]
+            merged = owned | ids
+            if size + 2 + len(piece) + prefix_len + block_len(merged) <= max_context:
+                batches[-1] = ([*texts, piece], merged, size + 2 + len(piece))
+                continue
+        batches.append(([piece], set(ids), len(piece)))
+    return [("\n\n".join(texts), sorted(ids)) for texts, ids, _ in batches]
+
+
+def candidate_hash(
+    roster: Roster, target_ids: Iterable[str], alias_windows: Sequence[tuple[str, str, str]] = ()
+) -> str:
+    """Stable hash of the candidate identities and, when present, the alias hits."""
     identities = sorted(
         json.dumps(roster.targets[target_id], sort_keys=True, default=str)
         for target_id in set(target_ids)
     )
-    return hashlib.sha256(json.dumps(identities).encode()).hexdigest()
+    payload: list = identities
+    if alias_windows:
+        hits = [
+            [hashlib.sha256(window.encode()).hexdigest(), target_id, alias]
+            for window, target_id, alias in alias_windows
+        ]
+        payload = [identities, hits]
+    return hashlib.sha256(json.dumps(payload).encode()).hexdigest()
 
 
-def candidates_block(roster: Roster, target_ids: Iterable[str]) -> str:
-    """Prompt block listing the candidate target identities."""
+def _alias_hints(alias_windows: Sequence[tuple[str, str, str]]) -> dict[str, str]:
+    """Hint per target id admitted by an alias hit: the aliases as written."""
+    aliases: dict[str, dict[str, None]] = {}
+    for _, target_id, alias in alias_windows:
+        aliases.setdefault(target_id, {})[alias] = None
+    return {
+        target_id: ", ".join(json.dumps(alias, ensure_ascii=True) for alias in names)
+        for target_id, names in aliases.items()
+    }
+
+
+def _candidate_line(roster: Roster, target_id: str, hints: dict[str, str]) -> str:
+    line = json.dumps(roster.targets[target_id], ensure_ascii=True, default=str)
+    return f"{line} (listed in this source as {hints[target_id]})" if target_id in hints else line
+
+
+def candidates_block(
+    roster: Roster, target_ids: Iterable[str], alias_windows: Sequence[tuple[str, str, str]] = ()
+) -> str:
+    """Prompt block listing the candidate identities, with this document's alias hints."""
+    hints = _alias_hints(alias_windows)
     lines = [
         "=== ROSTER CANDIDATES (added by ParseSweep; not part of the source document) ===",
         f"Emit items only for these identities, copying {', '.join(roster.fields)} verbatim:",
-        *(
-            json.dumps(roster.targets[target_id], ensure_ascii=True, default=str)
-            for target_id in target_ids
-        ),
+        *(_candidate_line(roster, target_id, hints) for target_id in target_ids),
         "=== END ROSTER CANDIDATES ===",
         "",
     ]

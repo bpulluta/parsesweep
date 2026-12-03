@@ -111,12 +111,18 @@ LLM credentials unless `document_review` is configured; search needs
 | `queries` | Search templates: `{field}` is required, `{field?}` optional. Search runs only when `queries` or a target `query` is set. |
 | `partition_by` | Target fields that lay out curated output as `by_<f1>/<v1>/by_<f2>/<v2>/`. Without it a target's files go under `_targets/<id>/`. |
 
-Each target row is one target. Every column except `urls` and `query` is
-metadata: it fills query templates, partitions output and is recorded as
-provenance. `urls` lists the target's own documents or pages (a list, or `a|b`
+Each target row is one target. Every column except `urls`, `query` and
+`aliases` is metadata: it fills query templates, partitions output and is
+recorded as provenance. `urls` lists the target's own documents or pages (a list, or `a|b`
 in a CSV cell) and bypasses relevance selection, but obeys explicitly enabled
-PDF screening; `query` replaces `queries` for that row. Discovery never infers geography from query text. CSV headers
-may carry a UTF-8 BOM.
+PDF screening; `query` replaces `queries` for that row. Discovery never infers geography from query text.
+`aliases` lists other names shared sources use for the target (a list of
+strings, or `a|b` in a CSV cell; blank means none), for example `Phoenix` for
+the roster name `Phoenix city`; see [Roster-anchored extraction](#roster-anchored-extraction).
+Each alias must contain text, duplicates are dropped, and aliases never change
+target identity. `aliases` is row-owned: a `cross_product` dimension may not
+produce it, and none of `urls`, `query` or `aliases` may be named in
+`partition_by`. CSV headers may carry a UTF-8 BOM.
 
 A target's identity is its `partition_by` values (every metadata column when
 `partition_by` is unset). Identity names the target in checkpoints, review
@@ -848,6 +854,23 @@ addresses (`, AZ` or `AZ 85001`), full state names, state-labelled table cells
 roster name. Without evidence every candidate is kept. Names unique to one
 target are never dropped. Partial overlap between `key_fields` and
 `partition_by` is an error.
+
+Target `aliases` are matched separately and only in two exact layouts, each
+with its own state evidence: a tabular row whose **first** cell value is the
+alias (`Jurisdiction Name: Phoenix | ... | State: AZ`; an alias matches a
+tabular row only through the row's first column, and every state-labelled cell
+of the row must name one of the target's states), or a card line that is
+exactly the alias followed by a line that is exactly the target's state code or
+name (`Phoenix` / `AZ`). Prose such as `City of Phoenix` never matches an
+alias, and aliases are not roster names for state evidence. Aliases therefore
+need a state-valued `partition_by` field. An alias claimed by two targets in an
+overlapping state, or equal to another same-state target's roster name, is
+dropped for every owner with one warning. Each alias hit is its own candidate
+window, and the prompt notes `(listed in this source as "Phoenix")` for
+targets admitted by an alias hit in that document. A shared document with
+alias hits is batched per window, so each call names only the targets of its
+own windows; a window whose candidate block alone exceeds `max_context` fails
+the document instead of being truncated.
 
 ### Audio
 

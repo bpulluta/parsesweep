@@ -417,3 +417,23 @@ def test_shared_table_window_is_labelled_and_layout_change_reextracts(workspace,
     monkeypatch.setitem(document_utils.TABLE_TEXT_LAYOUT, ".csv", "another-layout")
     _run(workspace.inputs)
     assert len(workspace.llm.texts) == 1 and "SolarAPP: TRUE" in workspace.llm.texts[0]
+
+
+def test_shared_listing_alias_row_is_a_hinted_candidate(workspace):
+    phoenix = {"state": "AZ", "ahj": "Phoenix city", "aliases": "Phoenix"}
+    with workspace.targets.open("w", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=[*FIELDS, "aliases"])
+        writer.writeheader()
+        writer.writerows([*TARGETS, phoenix])
+    row = "Jurisdiction Name: Phoenix | Online: Yes | State: AZ"
+    workspace.shared.write_text(f"{SHARED_TEXT}{row}\n", encoding="utf-8")
+    _run(workspace.inputs)
+    prompt = next(text for text in workspace.llm.texts if "Statewide solar" in text)
+    assert row in prompt
+    assert '"ahj": "Phoenix city"} (listed in this source as "Phoenix")\n' in prompt
+    assert '"ahj": "Pima County"}\n' in prompt and "Boulder" not in prompt
+    target_prompt = next(text for text in workspace.llm.texts if "Pima fee schedule" in text)
+    assert "listed in this source" not in target_prompt
+    calls = len(workspace.llm.texts)
+    _run(workspace.inputs)
+    assert len(workspace.llm.texts) == calls

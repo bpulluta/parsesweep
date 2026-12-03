@@ -92,9 +92,11 @@ from psweep.extraction.record_writer import (
 from psweep.extraction.roster import (
     QuoteRows,
     batch,
+    batch_local,
     candidate_hash,
     candidates_block,
     load_roster,
+    scan_alias_windows,
     scan_candidates,
     verify_quotes,
 )
@@ -530,6 +532,7 @@ def _extraction_fingerprints(
     roster_text_digests,
     transcriber=None,
     subject_phrases=None,
+    candidates=None,
 ):
     """Bind reused records to effective behavior and the prepared source digests."""
     targeting = inputs.get("page_targeting") or {}
@@ -595,7 +598,11 @@ def _extraction_fingerprints(
             "manual_pages": ranges.get(doc),
             "manual_mapped": doc in ranges,
             "context": asdict(info) if info else None,
-            "candidates": (candidate_hash(roster, anchors[doc]) if doc in anchors else None),
+            "candidates": (
+                candidate_hash(roster, anchors[doc], (candidates or {}).get(doc, ((), ()))[1])
+                if doc in anchors
+                else None
+            ),
         }
         if doc in anchors:
             data["roster_text_sha256"] = roster_text_digests.get(doc)
@@ -808,6 +815,7 @@ def _prepare_extraction(
         roster_text_digests,
         transcriber,
         subject_phrases,
+        candidates,
     )
     if fresh and not validate_only:
         for doc, selected in ranges.items():
@@ -1035,8 +1043,9 @@ def _roster_plan(
                 errors[doc] = f"Roster candidate scan failed: {exc}"
                 continue
             text_digests[doc] = hashlib.sha256(text.encode()).hexdigest()
-            candidates[doc] = scan_candidates(text, roster)
-            anchors[doc] = set().union(*(ids for _, ids in candidates[doc]))
+            spans, windows = scan_candidates(text, roster), scan_alias_windows(text, roster)
+            candidates[doc] = (spans, windows)
+            anchors[doc] = set().union(*(ids for _, ids in spans), (tid for _, tid, _ in windows))
         else:
             anchors[doc] = {info.target_id} & roster.targets.keys()
     return candidates, anchors, errors, text_digests
@@ -1062,14 +1071,22 @@ def _keep_roster_items(data, array, roster, target_ids) -> int:
 
 
 def _roster_extract(extractor, schema, array, roster, candidates, budget, info):
-    """Extract shared-document candidate windows and drop off-roster items."""
-    budget -= len(candidates_block(roster, set().union(*(ids for _, ids in candidates)))) + len(
-        prepend_source_context("", info)
-    )
+    """Extract shared-document candidate windows and drop off-roster items.
+
+    Without alias hits the document-wide budget split is used unchanged; alias
+    hits batch locally so each call carries only its own items' targets.
+    """
+    spans, windows = candidates
+    prefix = len(prepend_source_context("", info))
+    if windows:
+        batches = batch_local(roster, spans, windows, budget, prefix)
+    else:
+        budget -= len(candidates_block(roster, set().union(*(ids for _, ids in spans)))) + prefix
+        batches = batch(spans, max(budget, 1))
     results, items, dropped = [], [], 0
-    for text, target_ids in batch(candidates, max(budget, 1)):
+    for text, target_ids in batches:
         result = extractor.extract(
-            candidates_block(roster, target_ids) + prepend_source_context(text, info),
+            candidates_block(roster, target_ids, windows) + prepend_source_context(text, info),
             schema,
         )
         dropped += _keep_roster_items(result.data, array, roster, target_ids)
