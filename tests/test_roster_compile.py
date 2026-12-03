@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import json
 
+import pandas as pd
 import pytest
+from openpyxl import load_workbook
 
 from psweep.compilation.data_compiler import DataCompiler
 from psweep.compilation.roster import NA, value_key
@@ -152,6 +154,10 @@ def test_agreement_across_two_documents_is_high(compiled):
         "quote": "Apply online",
         "url": "https://m.gov/a",
         "support": 2,
+        "citations": [
+            {"url": "https://m.gov/a", "quote": "Apply online"},
+            {"url": "https://m.gov/b", "quote": "Online portal"},
+        ],
     }
     assert evidence["stamp"]["url"] == "https://m.gov/a"
     assert evidence["stamp"]["support"] == 1
@@ -169,10 +175,12 @@ def test_target_scope_wins_conflict_with_low_confidence(compiled):
         "url": "https://p.gov",
         "support": 1,
         "conflict": True,
+        "citations": [{"url": "https://p.gov", "quote": "quoted"}],
     }
     assert row["stamp"] == "Yes"
     assert row["note"] == "local"
     assert "quote" not in evidence["note"]
+    assert "citations" not in evidence["note"]
     assert row["confidence"] == "low"
     assert row["sources"] == "https://p.gov; https://shared.org"
 
@@ -327,6 +335,9 @@ def test_agreeing_cell_cites_the_targets_own_page_over_a_shared_listing(tmp_path
         "shared",
         [
             _item("AZ", "Maricopa County", online=_ev("Yes", "Maricopa County AZ")),
+            _item("AZ", "Maricopa County", online=_ev("yes", "Maricopa County AZ")),
+            _item("AZ", "Maricopa County", online=_ev("YES", "Second excerpt")),
+            _item("AZ", "Maricopa County", online=_ev("YES", " ")),
         ],
     )
     _write(
@@ -349,5 +360,62 @@ def test_agreeing_cell_cites_the_targets_own_page_over_a_shared_listing(tmp_path
         "quote": "Apply for permits online",
         "url": "https://m.gov/permits",
         "support": 2,
+        "citations": [
+            {"url": "https://m.gov/permits", "quote": "Apply for permits online"},
+            {"url": "https://shared.org/list", "quote": "Maricopa County AZ"},
+            {"url": "https://shared.org/list", "quote": "Second excerpt"},
+        ],
     }
     assert row["confidence"] == "high"
+
+
+@pytest.mark.parametrize("formats", [["excel"], ["csv", "excel"]])
+def test_only_citation_overflow_moves_full_evidence_out_of_excel_cell(tmp_path, formats):
+    records = tmp_path / "records"
+    records.mkdir()
+    url = "https://example.org"
+    quotes = ["x" * 32000, "y" * 16000 + "\uffff"]
+    for i, quote in enumerate(quotes):
+        item = _item("AZ", "Maricopa County", online=_ev("Y", quote))
+        _write(records, str(i), url, "target", [item])
+    compiler = DataCompiler(_metadata(tmp_path), inputs=INPUTS, verbose=False)
+    frame, _ = compiler.compile_from_directory(records)
+    output = tmp_path / "books"
+    compiler.export(frame, output, "result", formats)
+    full = frame.iloc[0]["evidence"]
+    assert [c["quote"] for c in json.loads(full)["online"]["citations"]] == quotes
+    if "csv" in formats:
+        assert pd.read_csv(output / "result.csv").iloc[0]["evidence"] == full
+    book = load_workbook(output / "result.xlsx")
+    cell = book["Data"][2][-1]
+    base = json.loads(full)
+    del base["online"]["citations"]
+    assert json.loads(cell.value) == base
+    sheet = book["Full evidence"]
+    assert f"'{sheet.title}'!A1:A{sheet.max_row}" in cell.comment.text
+    assert "".join(c.value for c in sheet["A"]) == full
+    book.close()
+
+
+@pytest.mark.parametrize("size, fits_compact", [(8_200, True), (16_400, False)])
+def test_static_preflight_and_writer_agree_on_utf16_evidence(tmp_path, size, fits_compact):
+    records = tmp_path / "records"
+    records.mkdir()
+    item = _item("AZ", "Maricopa County", online=_ev("Y", "😀" * size))
+    _write(records, "one", "https://example.org", "target", [item])
+    compiler = DataCompiler(_metadata(tmp_path), inputs=INPUTS, verbose=False)
+    frame, _ = compiler.compile_from_directory(records)
+    prepared = compiler._prepare_output_dataframe(frame)
+    book_path = tmp_path / "utf16.xlsx"
+    if fits_compact:
+        DataCompiler.validate_export(prepared, ["excel"])
+        compiler.save_excel(frame, book_path)
+        book = load_workbook(book_path)
+        assert book["Data"][2][-1].comment
+        book.close()
+    else:
+        with pytest.raises(ValueError, match="32,767"):
+            DataCompiler.validate_export(prepared, ["excel"])
+        with pytest.raises(ValueError, match="32,767"):
+            compiler.save_excel(frame, book_path)
+        assert not book_path.exists()

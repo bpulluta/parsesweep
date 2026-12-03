@@ -572,6 +572,39 @@ def test_s7_converge_to_min_accuracy(fake):
     assert data["gate"]["passed"] is True
 
 
+def test_blind_sample_rejects_nul_before_merging_ids(tmp_path):
+    from psweep.validation import _sample
+
+    table = tmp_path / "compiled.csv"
+    table.write_bytes(b"id\nA\x00east\nA\x00west\n")
+    ctx = {
+        "table": table,
+        "columns": SimpleNamespace(titles={"id": "id"}, focus=[]),
+        "roster": Roster.build([], ["id"]),
+        "settings": {},
+        "plan": {"anchors": {}},
+    }
+    with pytest.raises(ValueError, match="NUL"):
+        _sample(ctx, 2, 0, lambda _: None)
+
+
+def test_large_compiled_csv_reference_count_and_blind_sample(fake):
+    bench = Bench(fake, 1, fields=("y",))
+    bench.script("primary", {1: {"y": "line one,\n\n" + "x" * 72_000}})
+    bench.write_docs()
+    bench.extract_compile()
+    table = Path("outputs/bench/compiled/bench.csv")
+    reference = Path("config/bench/large.csv")
+    reference.write_bytes(table.read_bytes() + b"\n")
+    bench.write_run({"references": [reference.name]})
+    bench.validate()
+    assert summary("bench")["inputs"]["references"]["large"]["rows"] == 2
+    bench.validate("--sample", "1")
+    assert read_csv("outputs/bench/validated/sample_1.csv") == [
+        {"State": "CO", "Site": site(1), "region": "r1", "Y": "", "documents": url(1)}
+    ]
+
+
 def test_s8_sample_fill_score(fake):
     bench = Bench(fake, 10, fields=("x", "y", "z"))
     bench.script("primary", {t: s3_values(t) for t in bench.targets})

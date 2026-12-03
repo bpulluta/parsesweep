@@ -371,6 +371,21 @@ def test_cell_support_after_arbitration_counts_the_chosen_value_only(setup):
     assert cells["answer"]["conflict"] and cells["answer"]["support"] == 1
 
 
+def test_citations_after_arbitration_follow_the_whole_selected_group(setup):
+    records, _, calls, write, compiler, *_ = setup
+    write("other", "same", "other qualifier", "2022-01-01", quote="wrong group")
+    write("a", "same", "unit", "2023-01-01", quote="also agrees")
+    write("chosen", "same", "unit", "2025-01-01", quote="selected quote")
+    frame, _ = compiler().compile_from_directory(records)
+    cells = _cells(frame)
+    assert len(calls) == 1
+    assert cells["answer"]["citations"] == [
+        {"url": "https://example.org/chosen", "quote": "selected quote"},
+        {"url": "https://example.org/a", "quote": "also agrees"},
+    ]
+    assert "citations" not in cells["qualifier"]
+
+
 def test_abstained_unit_has_no_cell_and_so_no_support(setup):
     records, _inputs, _calls, write, compiler, *_ = setup
     write("a", "A", "unit")
