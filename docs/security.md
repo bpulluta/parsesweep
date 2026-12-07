@@ -7,8 +7,10 @@ data** and not a claim of zero vulnerabilities, FIPS validation, compliance,
 or HPC certification. Python 3.12/macOS ARM64 is the locally executed baseline;
 other locked platforms require execution on their target systems.
 
-The Python audit is clean. `filelock` is overridden to `>=4.2.1,<5` in
-`pixi.toml` (`[pypi-options]`) to fix CVE-2026-112909 and CVE-2026-112910:
+The Python audit is clean. `filelock` is overridden to `>=4.3.0,<5` in
+`pixi.toml` (`[pypi-options]`); 4.3.0 is the first release free of every
+advisory pip-audit reports against 4.2.x (CVE-2026-112909 and CVE-2026-112910,
+fixed in 4.2.1, and the 30 reported against 4.2.9):
 LiteLLM still declares `filelock<4`, but uses it only in its proxy CLI, which
 psweep never calls. The override applies to pixi environments only; a plain
 `pip install` still resolves LiteLLM's `filelock<4`. Remove the override once

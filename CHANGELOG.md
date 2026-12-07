@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security (filelock advisories)
+- The `filelock` override floor rises from 4.2.1 to 4.3.0, and the lock moves
+  from 4.2.9 to 4.3.3. The weekly dependency audit reported 30 advisories against
+  4.2.9; 4.3.0 is the first release that fixes all of them. No other locked
+  package changes, and no cache or output is invalidated.
+
 ### Added (field-level citations in roster output)
 - Compiled roster evidence fields retain distinct URL/quote pairs from agreeing
   observations, so consumers can attribute each value without guessing from
