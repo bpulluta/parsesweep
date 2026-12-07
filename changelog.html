@@ -374,6 +374,15 @@
 and this project adheres to <a class="reference external" href="https://semver.org/spec/v2.0.0.html">Semantic Versioning</a>.</p>
 <section id="unreleased">
 <h2><a class="reference external" href="https://github.com/bpulluta/parsesweep/compare/v2.0.1...HEAD">Unreleased</a><a class="headerlink" href="#unreleased" title="Link to this heading">¶</a></h2>
+<section id="security-filelock-advisories">
+<h3>Security (filelock advisories)<a class="headerlink" href="#security-filelock-advisories" title="Link to this heading">¶</a></h3>
+<ul class="simple">
+<li><p>The <code class="docutils literal notranslate"><span class="pre">filelock</span></code> override floor rises from 4.2.1 to 4.3.0, and the lock moves
+from 4.2.9 to 4.3.3. The weekly dependency audit reported 30 advisories against
+4.2.9; 4.3.0 is the first release that fixes all of them. No other locked
+package changes, and no cache or output is invalidated.</p></li>
+</ul>
+</section>
 <section id="added-field-level-citations-in-roster-output">
 <h3>Added (field-level citations in roster output)<a class="headerlink" href="#added-field-level-citations-in-roster-output" title="Link to this heading">¶</a></h3>
 <ul class="simple">
@@ -1461,6 +1470,7 @@ CLI, YAML config, and JSON-schema-driven extraction.</p>
             <ul>
 <li><a class="reference internal" href="#">Changelog</a><ul>
 <li><a class="reference internal" href="#unreleased">Unreleased</a><ul>
+<li><a class="reference internal" href="#security-filelock-advisories">Security (filelock advisories)</a></li>
 <li><a class="reference internal" href="#added-field-level-citations-in-roster-output">Added (field-level citations in roster output)</a></li>
 <li><a class="reference internal" href="#fixed-crawled-links-in-search-driven-discovery">Fixed (crawled links in search-driven discovery)</a></li>
 <li><a class="reference internal" href="#added-roster-target-aliases">Added (roster target aliases)</a></li>
