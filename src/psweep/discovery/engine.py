@@ -1928,6 +1928,39 @@ class DiscoveryEngine:
         return configured + filtered, notes
 
     @staticmethod
+    def _cap_crawled_links(
+        *,
+        request: DiscoveryRequest,
+        candidates: list[DiscoveryCandidate],
+    ) -> tuple[list[DiscoveryCandidate], list[str]]:
+        """Keep each target's first ``max_per_target`` eligible crawled links.
+
+        Crawled links form their own pool in selection order, so they never displace
+        selected search results. Pagination of a configured page and links without a
+        target (shared listings, bounded by ``runtime.max_files``) are not capped.
+        """
+        cap = max(1, int(request.selection_primary_per_target or 1))
+        counts: Counter[str] = Counter()
+        kept: list[DiscoveryCandidate] = []
+        for candidate in candidates:
+            if (
+                candidate.target_id is not None
+                and candidate.source != CONFIGURED_SOURCE
+                and ROUTE_REASON_CRAWLED in candidate.reasons
+            ):
+                counts[candidate.target_id] += 1
+                if counts[candidate.target_id] > cap:
+                    continue
+            kept.append(candidate)
+        dropped = len(candidates) - len(kept)
+        notes = (
+            [f"Crawl cap (selection.max_per_target={cap}) skipped {dropped} crawled link(s)."]
+            if dropped
+            else []
+        )
+        return kept, notes
+
+    @staticmethod
     def _filter_candidates_for_download(
         candidates: list[DiscoveryCandidate],
     ) -> tuple[list[DiscoveryCandidate], list[str]]:
@@ -2237,8 +2270,8 @@ class DiscoveryEngine:
         owners = {owner_key(c.target_id, c.source_url) for c in candidates}
         known = sum(len((prior or {}).get(key, {})) for key in owners if key)
         file_budget = None if request.max_files is None else request.max_files + known
-        # Links the selection filters drop after crawling must not consume the
-        # raw-link budget, or a long excluded prefix starves later wanted links.
+        # Links selection drops after crawling (filters or the per-target cap) must not
+        # consume the raw-link budget, or a long dropped prefix starves later wanted links.
         dropped = 0
         while True:
             budget = None if file_budget is None else file_budget + dropped
@@ -2352,16 +2385,18 @@ class DiscoveryEngine:
     def _count_ineligible(
         self, *, request: DiscoveryRequest, candidates: list[DiscoveryCandidate]
     ) -> int:
-        """Crawled candidates that selection eligibility will drop before download."""
+        """Crawled candidates that selection (filters and per-target cap) drops before download."""
         kept, _notes = self._apply_post_routing_selection_filters(
             request=request, candidates=candidates
         )
-        return len(candidates) - sum(
-            1
+        kept = [
+            candidate
             for candidate in kept
             if candidate.source == CONFIGURED_SOURCE
             or self._passes_final_url_selection_guard(final_url=candidate.url, request=request)[0]
-        )
+        ]
+        kept, _notes = self._cap_crawled_links(request=request, candidates=kept)
+        return len(candidates) - len(kept)
 
     @staticmethod
     def _write_download_index(
@@ -3930,6 +3965,8 @@ class DiscoveryEngine:
                 candidates=found,
             )
             notes.extend(filtered_notes)
+            found, cap_notes = self._cap_crawled_links(request=fallback_request, candidates=found)
+            notes.extend(cap_notes)
         found = [
             candidate
             for candidate in found
@@ -4891,6 +4928,8 @@ class DiscoveryEngine:
                     0
                 ]
             ]
+            candidates, cap_notes = self._cap_crawled_links(request=request, candidates=candidates)
+            crawl_notes.extend(cap_notes)
         candidates_after_crawl = len(candidates)
 
         manifest_path.parent.mkdir(parents=True, exist_ok=True)

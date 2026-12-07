@@ -176,8 +176,11 @@ dropped from candidate URLs.
 When `max_depth > 0`, every HTML candidate (configured URL or search result) is
 fetched once to look for links; crawled links are ordinary candidates, except
 query variants of a configured page (its pagination), which belong to that page.
-Crawled links are downloaded regardless of the search-result quality bar (selection
-filters and budgets still apply) and graded by document review. Links crawled from
+Crawled links are downloaded regardless of the search-result quality bar and graded by
+document review. Selection filters and budgets still apply, and each target keeps at
+most `selection.max_per_target` eligible crawled links per discovery stage, in selection
+order, separately from its search results. Links from shared `sources` pages belong to
+no target and are bounded only by `runtime.max_files`. Links crawled from
 shared `sources` cannot be graded against a target-templated `document_description`
 (or `coverage`) and are held, not curated, with that reason.
 
@@ -185,7 +188,7 @@ shared `sources` cannot be graded against a target-templated `document_descripti
 
 | Key | Default | Meaning |
 |-----|---------|---------|
-| `runtime.max_files` | unbounded | Download budget per run; configured URLs never count, and neither do linked documents that selection eligibility drops after crawling. |
+| `runtime.max_files` | unbounded | Download budget per run; configured URLs never count, and neither do linked documents that selection drops after crawling (filters or the per-target cap). |
 | `runtime.timeout_seconds` | per operation: search 45 s, robots/ToS checks 15 s, downloads 60 s, crawled pages 30 s, code-host API 30 s | One value overriding all five. Also the stall limit (time without data) for file downloads. |
 | `runtime.max_concurrent_downloads` | `2` | Parallel downloads. |
 | `runtime.min_request_interval_ms` | `0` | Minimum delay between outbound requests. |
@@ -203,7 +206,7 @@ target's caps.
 
 | Key | Default | Meaning |
 |-----|---------|---------|
-| `max_per_target` | `1` | Acquisition count per target. Must be ≥ `document_review.keep_top`. |
+| `max_per_target` | `1` | Acquisition count per target, applied separately to search results and to crawled links. Must be ≥ `document_review.keep_top`. |
 | `max_per_host_per_target` | `0` (off) | Host-diversity cap per target. |
 | `require_any` | — | Candidate text must contain one of these terms. |
 | `exclude` | — | Terms that disqualify a candidate (also checked on the final URL at download). |

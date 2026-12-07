@@ -207,6 +207,36 @@ def test_crawled_links_bypass_the_search_result_download_bar(monkeypatch):
     assert "skipped 1 rejected discovered candidate(s)" in notes[0]
 
 
+def test_crawl_cap_counts_only_crawled_links_per_target():
+    """Per-target crawl cap; search hits, pagination and shared-listing links stay."""
+
+    def crawled(url, target_id, source="http_digger"):
+        return _candidate(url, source=source, reasons=[ROUTE_REASON_CRAWLED], target_id=target_id)
+
+    candidates = [
+        _candidate("https://a.gov/hit", source="serpapi", target_id="a"),
+        crawled("https://a.gov/1.pdf", "a"),
+        crawled("https://a.gov/list?page=2", "a", source="configured"),
+        crawled("https://a.gov/2.pdf", "a"),
+        crawled("https://b.gov/1.pdf", "b"),
+        crawled("https://shared.gov/1.pdf", None),
+        crawled("https://shared.gov/2.pdf", None),
+    ]
+    request = _base_request(selection_primary_per_target=1)
+    kept, notes = DiscoveryEngine._cap_crawled_links(request=request, candidates=candidates)
+    assert [c.url for c in kept] == [
+        "https://a.gov/hit",
+        "https://a.gov/1.pdf",
+        "https://a.gov/list?page=2",
+        "https://b.gov/1.pdf",
+        "https://shared.gov/1.pdf",
+        "https://shared.gov/2.pdf",
+    ]
+    assert notes == ["Crawl cap (selection.max_per_target=1) skipped 1 crawled link(s)."]
+    # Capped links must not consume the crawl's raw-link budget either.
+    assert DiscoveryEngine()._count_ineligible(request=request, candidates=candidates[1:]) == 1
+
+
 # ---------------------------------------------------------------------------
 # 2. Post-review retry cap
 # ---------------------------------------------------------------------------

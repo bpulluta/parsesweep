@@ -25,9 +25,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   whole run when `document_description` or `coverage` needs target fields. That document
   is held (`review_failed`, not retryable, not curated) with the reason
   `shared-scope document cannot be graded`; every other document is graded as usual.
+- Crawled links now count against `selection.max_per_target`, as documented. Before, the
+  post-crawl selection applied filters only, so one link-rich page could add hundreds of
+  downloads to a single target and spend its whole `runtime.max_review_calls` budget.
+  Each target now keeps at most `max_per_target` eligible crawled links per discovery
+  stage, in selection order, as a separate pool from its search results. Pagination of a
+  configured page and links crawled from shared `discovery.sources` pages (no target) are
+  not capped, and capped links do not consume `runtime.max_files`.
 - Impact: domains that combine search with `crawl.max_depth > 0` now download and grade
-  crawled links (more downloads and review calls). Review cache keys are unchanged, so
-  existing documents are not regraded. No extraction cache impact.
+  up to `max_per_target` crawled links per target (more downloads and review calls).
+  Domains that crawl link-rich pages download fewer links than before. Review cache keys
+  are unchanged, so existing documents are not regraded. No extraction cache impact.
 
 ### Added (roster target aliases)
 - Optional reserved target column `aliases` (`a|b` in CSV, a list in JSON/inline rows) so
