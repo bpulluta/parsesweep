@@ -241,6 +241,20 @@ def test_wrapper_volatility_does_not_hide_nested_evidence_conflicts(tmp_path, co
     assert compiler.deduplicator.preview_deduplication(frame)["suspicious_groups_count"] == 1
 
 
+@pytest.mark.parametrize("formats", [["excel"], ["csv", "excel"]])
+def test_row_mode_note_must_fit_excel_utf16_budget(tmp_path, contract_schema, formats):
+    compiler = DataCompiler(SchemaMetadata(contract_schema), verbose=False)
+    frame = pd.DataFrame({"note": ["😀" * 16_384]})
+    output = tmp_path / "output"
+    with pytest.raises(ValueError, match="32,767"):
+        compiler.export(frame, output, "facts", formats)
+    assert not output.exists()
+    valid = "😀" * 16_383 + "!"
+    frame["note"] = valid
+    compiler.export(frame, output, "facts", formats)
+    assert pd.read_excel(output / "facts.xlsx")["note"].tolist() == [valid]
+
+
 def test_excel_cell_overflow_fails_before_fresh_or_any_writer(
     tmp_path, contract_schema, monkeypatch
 ):

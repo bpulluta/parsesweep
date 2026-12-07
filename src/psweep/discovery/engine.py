@@ -68,6 +68,7 @@ from .constants import (
     MIME_TO_EXTENSION,
     CONFIGURED_SOURCE,
     ROUTE_REASON_CRAWLED,
+    ROUTE_REASON_PRIOR_OUTCOME,
     SEEKER_ONLY_SCORE_WEIGHTS,
     USER_AGENT,
 )
@@ -1928,19 +1929,62 @@ class DiscoveryEngine:
         return configured + filtered, notes
 
     @staticmethod
+    def _cap_crawled_links(
+        *,
+        request: DiscoveryRequest,
+        candidates: list[DiscoveryCandidate],
+    ) -> tuple[list[DiscoveryCandidate], list[str]]:
+        """Keep each target's first ``max_per_target`` eligible crawled links.
+
+        Crawled links form their own pool in selection order, so they never displace
+        selected search results. Pagination of a configured page and links without a
+        target (shared listings, bounded by ``runtime.max_files``) are not capped.
+        Links settled by an earlier run hold a slot and are always kept.
+        """
+        cap = max(1, int(request.selection_primary_per_target or 1))
+        counts: Counter[str] = Counter()
+        kept: list[DiscoveryCandidate] = []
+        for candidate in candidates:
+            if (
+                candidate.target_id is not None
+                and candidate.source != CONFIGURED_SOURCE
+                and ROUTE_REASON_CRAWLED in candidate.reasons
+            ):
+                counts[candidate.target_id] += 1
+                if (
+                    counts[candidate.target_id] > cap
+                    and ROUTE_REASON_PRIOR_OUTCOME not in candidate.reasons
+                ):
+                    continue
+            kept.append(candidate)
+        dropped = len(candidates) - len(kept)
+        notes = (
+            [f"Crawl cap (selection.max_per_target={cap}) skipped {dropped} crawled link(s)."]
+            if dropped
+            else []
+        )
+        return kept, notes
+
+    @staticmethod
     def _filter_candidates_for_download(
         candidates: list[DiscoveryCandidate],
     ) -> tuple[list[DiscoveryCandidate], list[str]]:
         """Keep downloads focused on viable discovered candidates.
 
         Simplification rule:
-        - Always honor explicitly configured URLs.
-        - For discovered candidates, skip low-confidence rejected items by default.
+        - Always honor explicitly configured URLs and crawled links (already
+          scoped by the crawl settings and graded by document review).
+        - For search-result candidates, skip low-confidence rejected items by default.
         """
         if not candidates:
             return [], []
 
-        discovered = [c for c in candidates if c.source != CONFIGURED_SOURCE]
+        def _passes_through(candidate: DiscoveryCandidate) -> bool:
+            return (
+                candidate.source == CONFIGURED_SOURCE or ROUTE_REASON_CRAWLED in candidate.reasons
+            )
+
+        discovered = [c for c in candidates if not _passes_through(c)]
 
         # Group discovered by target identity; compute viability per target, not globally.
         # This ensures one target's strong candidate doesn't silence another target's safety net.
@@ -1958,7 +2002,7 @@ class DiscoveryEngine:
         filtered: list[DiscoveryCandidate] = []
         rejected_skipped = 0
         for candidate in candidates:
-            if candidate.source == CONFIGURED_SOURCE:
+            if _passes_through(candidate):
                 filtered.append(candidate)
                 continue
 
@@ -2193,7 +2237,9 @@ class DiscoveryEngine:
         """Follow links from HTML candidates when ``crawl.max_depth > 0``.
 
         Every input candidate is kept; linked documents become new candidates
-        attributed to their source page's target and subject to selection.
+        attributed to their source page's target and subject to selection. A
+        rebuilt prior outcome that the crawl finds again is returned as that
+        crawled link, marked as a prior outcome.
         Also returns the source candidates whose crawl is unfinished
         (retryable page failure or exhausted budget); ``state`` names the
         cause. Links already settled by ``prior`` outcomes of these owners do
@@ -2231,11 +2277,10 @@ class DiscoveryEngine:
         owners = {owner_key(c.target_id, c.source_url) for c in candidates}
         known = sum(len((prior or {}).get(key, {})) for key in owners if key)
         file_budget = None if request.max_files is None else request.max_files + known
-        # Links the selection filters drop after crawling must not consume the
-        # raw-link budget, or a long excluded prefix starves later wanted links.
-        dropped = 0
+        # Links selection drops after crawling (filters or the per-target cap) must not
+        # consume the raw-link budget, or a long dropped prefix starves later wanted links.
+        budget = file_budget
         while True:
-            budget = None if file_budget is None else file_budget + dropped
             try:
                 result = resolve_digger_connector(request.crawl_provider).discover(
                     DiggerInput(
@@ -2276,15 +2321,21 @@ class DiscoveryEngine:
             origins: dict[str, list[DiscoveryCandidate]] = {}
             for candidate in candidates:
                 origins.setdefault(candidate.url, []).append(candidate)
-            seen = {(c.url, c.target_id) for c in candidates}
+            # A prior outcome found again regains its crawl provenance, so the
+            # per-target cap counts it in crawl order, as on the run that found it.
+            prior_keys = {
+                (c.url, c.target_id) for c in candidates if ROUTE_REASON_PRIOR_OUTCOME in c.reasons
+            }
+            seen = {(c.url, c.target_id) for c in candidates} - prior_keys
             crawled: list[DiscoveryCandidate] = []
             for artifact in result.artifacts:
                 metadata = artifact.metadata or {}
                 page = urlparse(artifact.url)._replace(query="", fragment="")
                 for origin in origins.get(str(metadata.get("source_url")), ()):
-                    if (artifact.url, origin.target_id) in seen:
+                    key = (artifact.url, origin.target_id)
+                    if key in seen:
                         continue
-                    seen.add((artifact.url, origin.target_id))
+                    seen.add(key)
                     # Query variants of a configured page (its pagination) are
                     # that configured page, so they skip selection and review.
                     continuation = origin.source == CONFIGURED_SOURCE and (
@@ -2295,7 +2346,10 @@ class DiscoveryEngine:
                             url=artifact.url,
                             source=CONFIGURED_SOURCE if continuation else artifact.source,
                             score=CandidateScore(url_signal=0.35, trust_signal=0.55),
-                            reasons=[ROUTE_REASON_CRAWLED],
+                            reasons=[
+                                ROUTE_REASON_CRAWLED,
+                                *([ROUTE_REASON_PRIOR_OUTCOME] if key in prior_keys else []),
+                            ],
                             mime_type=artifact.mime_type,
                             extension=artifact.extension,
                             target_metadata=origin.target_metadata,
@@ -2308,9 +2362,11 @@ class DiscoveryEngine:
             if budget is None or len(result.artifacts) < budget:
                 break
             ineligible = self._count_ineligible(request=request, candidates=crawled)
-            if ineligible <= dropped:
+            if ineligible <= budget - file_budget:
                 break
-            dropped = ineligible
+            # Grow at least geometrically: when most new links are capped, adding only
+            # the dropped count would refetch every page for each few links gained.
+            budget = max(file_budget + ineligible, 2 * budget)
         state.update(
             applied=True,
             page_count=len(pages),
@@ -2341,21 +2397,25 @@ class DiscoveryEngine:
         unfinished = [
             c for c in candidates if c.url in result.incomplete_sources or c.url in unevaluated
         ]
-        return candidates + crawled, [], notes, state, unfinished
+        refound = {(c.url, c.target_id) for c in crawled}
+        kept = [c for c in candidates if (c.url, c.target_id) not in refound]
+        return kept + crawled, [], notes, state, unfinished
 
     def _count_ineligible(
         self, *, request: DiscoveryRequest, candidates: list[DiscoveryCandidate]
     ) -> int:
-        """Crawled candidates that selection eligibility will drop before download."""
+        """Crawled candidates that selection (filters and per-target cap) drops before download."""
         kept, _notes = self._apply_post_routing_selection_filters(
             request=request, candidates=candidates
         )
-        return len(candidates) - sum(
-            1
+        kept = [
+            candidate
             for candidate in kept
             if candidate.source == CONFIGURED_SOURCE
             or self._passes_final_url_selection_guard(final_url=candidate.url, request=request)[0]
-        )
+        ]
+        kept, _notes = self._cap_crawled_links(request=request, candidates=kept)
+        return len(candidates) - len(kept)
 
     @staticmethod
     def _write_download_index(
@@ -3924,6 +3984,8 @@ class DiscoveryEngine:
                 candidates=found,
             )
             notes.extend(filtered_notes)
+            found, cap_notes = self._cap_crawled_links(request=fallback_request, candidates=found)
+            notes.extend(cap_notes)
         found = [
             candidate
             for candidate in found
@@ -4851,7 +4913,7 @@ class DiscoveryEngine:
                             {
                                 "url": url,
                                 "source": "serpapi_google",
-                                "reasons": ["Prior incomplete source outcome"],
+                                "reasons": [ROUTE_REASON_PRIOR_OUTCOME],
                             },
                             target,
                             request,
@@ -4885,6 +4947,8 @@ class DiscoveryEngine:
                     0
                 ]
             ]
+            candidates, cap_notes = self._cap_crawled_links(request=request, candidates=candidates)
+            crawl_notes.extend(cap_notes)
         candidates_after_crawl = len(candidates)
 
         manifest_path.parent.mkdir(parents=True, exist_ok=True)

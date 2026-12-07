@@ -796,4 +796,4 @@ def test_configured_urls_are_always_kept_while_crawled_children_are_filtered(
     downloaded = {
         Path(r["url"]).name for r in manifest["downloads"] if r.get("status") == "downloaded"
     }
-    assert "old.pdf" not in downloaded
+    assert downloaded & {"best.pdf", "weak.pdf", "old.pdf"} == {"best.pdf"}

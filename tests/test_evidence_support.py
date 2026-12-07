@@ -128,6 +128,9 @@ def test_support_counts_distinct_nonblank_urls(fixture, reconciled, urls, expect
         write(str(index), url)
     row, cells = compile_(reconciled)
     assert cells["answer"]["support"] == expected
+    citations = cells["answer"].get("citations", [])
+    assert len(citations) == expected
+    assert {c["url"] for c in citations} == {url for url in urls if url}
     assert cells["answer"]["value"] == "same"  # URL-less evidence stays usable
     assert row["confidence"] != "none"
 
@@ -232,7 +235,7 @@ def test_roster_evidence_version_binds_compiled_table_freshness(tmp_path, monkey
     kwargs = {"config_path": config, "output_dir": compiled}
     pipeline.compile_extractions(extracted, schema, report_format="csv", **kwargs)
     assert pipeline.compiled_table_fresh(extracted, schema, **kwargs)
-    monkeypatch.setattr(data_compiler, "ROSTER_EVIDENCE_VERSION", 2)
+    monkeypatch.setattr(data_compiler, "ROSTER_EVIDENCE_VERSION", 99)
     assert not pipeline.compiled_table_fresh(extracted, schema, **kwargs)
     pipeline.compile_extractions(extracted, schema, report_format="csv", **kwargs)
     assert pipeline.compiled_table_fresh(extracted, schema, **kwargs)

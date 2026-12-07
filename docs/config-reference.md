@@ -111,12 +111,18 @@ LLM credentials unless `document_review` is configured; search needs
 | `queries` | Search templates: `{field}` is required, `{field?}` optional. Search runs only when `queries` or a target `query` is set. |
 | `partition_by` | Target fields that lay out curated output as `by_<f1>/<v1>/by_<f2>/<v2>/`. Without it a target's files go under `_targets/<id>/`. |
 
-Each target row is one target. Every column except `urls` and `query` is
-metadata: it fills query templates, partitions output and is recorded as
-provenance. `urls` lists the target's own documents or pages (a list, or `a|b`
+Each target row is one target. Every column except `urls`, `query` and
+`aliases` is metadata: it fills query templates, partitions output and is
+recorded as provenance. `urls` lists the target's own documents or pages (a list, or `a|b`
 in a CSV cell) and bypasses relevance selection, but obeys explicitly enabled
-PDF screening; `query` replaces `queries` for that row. Discovery never infers geography from query text. CSV headers
-may carry a UTF-8 BOM.
+PDF screening; `query` replaces `queries` for that row. Discovery never infers geography from query text.
+`aliases` lists other names shared sources use for the target (a list of
+strings, or `a|b` in a CSV cell; blank means none), for example `Phoenix` for
+the roster name `Phoenix city`; see [Roster-anchored extraction](#roster-anchored-extraction).
+Each alias must contain text, duplicates are dropped, and aliases never change
+target identity. `aliases` is row-owned: a `cross_product` dimension may not
+produce it, and none of `urls`, `query` or `aliases` may be named in
+`partition_by`. CSV headers may carry a UTF-8 BOM.
 
 A target's identity is its `partition_by` values (every metadata column when
 `partition_by` is unset). Identity names the target in checkpoints, review
@@ -170,12 +176,20 @@ dropped from candidate URLs.
 When `max_depth > 0`, every HTML candidate (configured URL or search result) is
 fetched once to look for links; crawled links are ordinary candidates, except
 query variants of a configured page (its pagination), which belong to that page.
+Crawled links are downloaded regardless of the search-result quality bar and graded by
+document review. Selection filters and budgets still apply, and each target keeps at
+most `selection.max_per_target` eligible crawled links per discovery stage, in selection
+order, separately from its search results. When a target resumes, links an earlier run
+already settled keep their places in that count. Links from shared `sources` pages belong to
+no target and are bounded only by `runtime.max_files`. Links crawled from
+shared `sources` cannot be graded against a target-templated `document_description`
+(or `coverage`) and are held, not curated, with that reason.
 
 ### `runtime` and `retry_policy`
 
 | Key | Default | Meaning |
 |-----|---------|---------|
-| `runtime.max_files` | unbounded | Download budget per run; configured URLs never count, and neither do linked documents that selection eligibility drops after crawling. |
+| `runtime.max_files` | unbounded | Download budget per run; configured URLs never count, and neither do linked documents that selection drops after crawling (filters or the per-target cap). |
 | `runtime.timeout_seconds` | per operation: search 45 s, robots/ToS checks 15 s, downloads 60 s, crawled pages 30 s, code-host API 30 s | One value overriding all five. Also the stall limit (time without data) for file downloads. |
 | `runtime.max_concurrent_downloads` | `2` | Parallel downloads. |
 | `runtime.min_request_interval_ms` | `0` | Minimum delay between outbound requests. |
@@ -193,7 +207,7 @@ target's caps.
 
 | Key | Default | Meaning |
 |-----|---------|---------|
-| `max_per_target` | `1` | Acquisition count per target. Must be ≥ `document_review.keep_top`. |
+| `max_per_target` | `1` | Acquisition count per target, applied separately to search results and to crawled links. Must be ≥ `document_review.keep_top`. |
 | `max_per_host_per_target` | `0` (off) | Host-diversity cap per target. |
 | `require_any` | — | Candidate text must contain one of these terms. |
 | `exclude` | — | Terms that disqualify a candidate (also checked on the final URL at download). |
@@ -305,8 +319,10 @@ the deciding source content or identifies what is absent. In
 for what was published); selection keeps at most `keep_top` non-redundant primaries per target. Without
 coverage, grades then reproducible provenance break ties (with `prefer_newest`,
 provably older dated editions are excluded first). With coverage, newly
-covered verified labels take priority, then grade; supported publication dates
-break ties only for matching scope/claim-kind and compatible date precision.
+covered verified labels take priority, then grade, then supported publication
+dates (only for matching scope/claim-kind and compatible date precision), then
+labels carried by fewer already-selected documents (each label adds 1/(1 +
+documents already selected with it)), then provenance.
 Grades are cached by content and grading inputs in
 `discovered/.review_cache/` and reused across runs. Recordings are graded on
 their transcript: a run's copy inherits the curated copy's transcript (matched
@@ -849,6 +865,23 @@ roster name. Without evidence every candidate is kept. Names unique to one
 target are never dropped. Partial overlap between `key_fields` and
 `partition_by` is an error.
 
+Target `aliases` are matched separately and only in two exact layouts, each
+with its own state evidence: a tabular row whose **first** cell value is the
+alias (`Jurisdiction Name: Phoenix | ... | State: AZ`; an alias matches a
+tabular row only through the row's first column, and every state-labelled cell
+of the row must name one of the target's states), or a card line that is
+exactly the alias followed by a line that is exactly the target's state code or
+name (`Phoenix` / `AZ`). Prose such as `City of Phoenix` never matches an
+alias, and aliases are not roster names for state evidence. Aliases therefore
+need a state-valued `partition_by` field. An alias claimed by two targets in an
+overlapping state, or equal to another same-state target's roster name, is
+dropped for every owner with one warning. Each alias hit is its own candidate
+window, and the prompt notes `(listed in this source as "Phoenix")` for
+targets admitted by an alias hit in that document. A shared document with
+alias hits is batched per window, so each call names only the targets of its
+own windows; a window whose candidate block alone exceeds `max_context` fails
+the document instead of being truncated.
+
 ### Audio
 
 Recordings (`.mp3 .m4a .wav .ogg .flac`) are documents. Set
@@ -904,6 +937,13 @@ manual evidence without a URL can populate a valid cell with `support: 0`.
 Compare counts only within the same resolver and group settings, and look at
 the sources.
 
+For an evidence field, `citations` lists distinct `{url, quote}` pairs from
+observations that support its selected value (under reconciliation, the selected
+atomic unit). The representative pair comes first when it has both a URL and a
+quote. Blank URLs or quotes do not form citations. Use the field's pairs for
+attribution: the row-wide `sources` can include documents that support other
+fields.
+
 `confidence` is a row-level flag, not a quality score, and it is not derived
 from `support`. Without reconciliation it is the lowest level over the populated
 cells: `high` when two or more recorded sources agree, `medium` for one, `low`
@@ -915,7 +955,10 @@ the weakest unit's source agreement. Manual or blank-URL sources still count
 toward this existing bookkeeping, which is why it can differ from `support`.
 
 Excel batches above 1,048,575 rows or with cells over 32,767 characters fail
-before export; use CSV for large outputs.
+before export, with one exception: if only the added `citations` make a roster
+evidence cell too large, the cell retains the representative evidence and its
+comment points to the full JSON on a separate worksheet. CSV keeps the full
+JSON in the cell. Prefer CSV for bulk evidence.
 
 ### Optional evidence reconciliation
 

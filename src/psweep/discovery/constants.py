@@ -76,6 +76,7 @@ MIME_TO_EXTENSION: dict[str, str] = {
 # ``sources``): always downloaded and kept, exempt from selection/review caps.
 CONFIGURED_SOURCE = "configured"
 ROUTE_REASON_CRAWLED = "Linked from a crawled source page"
+ROUTE_REASON_PRIOR_OUTCOME = "Prior incomplete source outcome"
 
 
 # ---------------------------------------------------------------------------

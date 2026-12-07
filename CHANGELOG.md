@@ -7,6 +7,79 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added (field-level citations in roster output)
+- Compiled roster evidence fields retain distinct URL/quote pairs from agreeing
+  observations, so consumers can attribute each value without guessing from
+  row-wide sources. The representative evidence, winner, support, confidence
+  and validation judge inputs are unchanged.
+- Roster tables rebuild once on the new compile fingerprint. This does not
+  invalidate extraction, discovery, review grades or cached reconciliation
+  decisions; rows-mode tables are unaffected.
+
+### Fixed (crawled links in search-driven discovery)
+- Crawled links are now downloaded even when their target also has search results. Before,
+  every crawled link scored below the search-result quality bar and was silently skipped
+  whenever the same target had a viable search result, so only links from target-less
+  pages survived. Crawl selection filters and budgets still apply; review grades them.
+- A link crawled from a shared `discovery.sources` page no longer aborts review for the
+  whole run when `document_description` or `coverage` needs target fields. That document
+  is held (`review_failed`, not retryable, not curated) with the reason
+  `shared-scope document cannot be graded`; every other document is graded as usual.
+- Crawled links now count against `selection.max_per_target`, as documented. Before, the
+  post-crawl selection applied filters only, so one link-rich page could add hundreds of
+  downloads to a single target and spend its whole `runtime.max_review_calls` budget.
+  Each target now keeps at most `max_per_target` eligible crawled links per discovery
+  stage, in selection order, as a separate pool from its search results. Pagination of a
+  configured page and links crawled from shared `discovery.sources` pages (no target) are
+  not capped, and capped links do not consume `runtime.max_files`. A resumed target's
+  earlier crawled links keep their slots, so a rerun admits no extra links, and a long
+  capped listing is crawled in a few passes rather than one page refetch per link.
+- Impact: domains that combine search with `crawl.max_depth > 0` now download and grade
+  up to `max_per_target` crawled links per target (more downloads and review calls).
+  Domains that crawl link-rich pages download fewer links than before. Review cache keys
+  are unchanged, so existing documents are not regraded. No extraction cache impact.
+
+### Added (roster target aliases)
+- Optional reserved target column `aliases` (`a|b` in CSV, a list in JSON/inline rows) so
+  roster extraction can match shared listings that write `Phoenix` for the roster name
+  `Phoenix city`. An alias matches only the first cell of a labelled row or an exact card
+  line, and only with state evidence on that row or card that agrees with the target's
+  state; it never changes target identity, discovery metadata or `states()` evidence.
+  Aliases need a state-valued `partition_by` field; aliases shared within a state are
+  dropped with a warning. Alias-hit documents batch per window, and the candidate block
+  notes `(listed in this source as "...")` for those targets.
+- Strict validation: blank or non-string alias items, `aliases` produced by a
+  `cross_product` dimension, and `partition_by` naming `urls`, `query` or `aliases` fail.
+- Cache impact: domains without aliases see no change. Shared documents with alias hits
+  re-extract once (paid). Adding the `aliases` column causes one local compile rebuild
+  (no LLM calls). No regrade, no rediscovery.
+
+### Fixed (concurrent PDF OCR)
+- Raster-page OCR is now serialized process-wide. Discovery reads PDFs on a thread pool, and
+  concurrent OCR collided in Leptonica (`Attempt to use Leptonica from 2 threads at once!`) or
+  in the process-global stderr swap (`[Errno 9] Bad file descriptor`). The first error dropped
+  the whole document's text (reviewed as `skipped_unreadable`); the second left raster pages
+  `unreadable`. Native-text pages still read in parallel.
+- Cache impact: none invalidated. Failed reads were never cached: the raw-OCR page cache stores
+  only successful OCR, the `.text/` cache never stores PDF reads, and unreadable documents
+  write no review grade. Affected scanned PDFs are re-read on the next run; documents
+  previously skipped as unreadable are graded then (normal review calls for those documents
+  only), and partial extraction records are re-extracted as before. Other documents keep their
+  cached grades and extractions, including a grade made from a partially OCR'd document (the
+  review cache is keyed by source content, not text), so no domain is regraded.
+
+### Fixed (coverage-balanced review selection ties)
+- With `document_review.coverage`, once every configured label was covered, equally graded
+  candidates tied and the alphabetically first URL won, so single-label pages could take
+  `keep_top` slots ahead of multi-label primary documents. The order is now new coverage,
+  grade, the same-scope newest-date tie-break, then documents whose labels are carried by
+  fewer already-selected documents (each label adds 1/(1 + selections already carrying
+  it)), then the URL/path tie-break. Selection is unchanged where new coverage, grade or
+  date already decided, and for domains without coverage.
+- Cache impact: no review regrade and no rediscovery. On the next `discover` run, domains
+  with `document_review.coverage` and tied grades may select different curated documents;
+  newly selected documents are extracted once (paid).
+
 ### Added (per-cell support in compiled evidence)
 - Every cell of the compiled roster `evidence` JSON now carries `support`: the number of
   distinct nonblank recorded source URLs among the retained observations that agree with the

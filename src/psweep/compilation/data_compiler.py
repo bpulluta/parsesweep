@@ -20,7 +20,13 @@ from .deduplicator import (
     PROVENANCE_COLUMNS,
     Deduplicator,
 )
-from .excel_formatter import ExcelFormatter
+from .excel_formatter import (
+    EXCEL_MAX_CELL_CHARACTERS,
+    ROSTER_EVIDENCE_HEADER,
+    ExcelFormatter,
+    fits_excel,
+    representative_if_overflow,
+)
 from .input_provenance import CompileInputs, read_compile_record, select_compile_inputs
 from .roster import ROSTER_EVIDENCE_VERSION, compile_roster
 from psweep.discovery.targets import iter_targets
@@ -32,7 +38,6 @@ from psweep.utils.normalizers import add_county_fips_column, normalize_state_col
 
 
 EXCEL_MAX_DATA_ROWS = 1_048_575
-EXCEL_MAX_CELL_CHARACTERS = 32_767
 
 
 def apply_value_normalizations(df: pd.DataFrame, metadata) -> pd.DataFrame:
@@ -321,7 +326,8 @@ class DataCompiler:
         fips = metadata.get_county_fips_columns()
         if fips:
             add_county_fips_column(out, fips["state"], fips["county"])
-        out = out.rename(columns=metadata.get_column_titles())
+        titles = metadata.get_column_titles()
+        out = out.rename(columns=titles)
         duplicated = sorted(set(out.columns[out.columns.duplicated()]))
         if duplicated:
             raise ValueError(f"Duplicate output headers: {', '.join(duplicated)}")
@@ -337,7 +343,12 @@ class DataCompiler:
             )
         out = out.drop(columns=[name for name in exclude if name in out.columns])
         first = [name for name in order if name in out.columns]
-        return out[first + [name for name in out.columns if name not in first]]
+        out = out[first + [name for name in out.columns if name not in first]]
+        if self.roster is not None:
+            out.attrs[ROSTER_EVIDENCE_HEADER] = titles.get("evidence", "evidence")
+        else:
+            out.attrs.pop(ROSTER_EVIDENCE_HEADER, None)
+        return out
 
     @staticmethod
     def validate_export(df: pd.DataFrame, formats) -> None:
@@ -350,12 +361,18 @@ class DataCompiler:
                 "select CSV for this batch. No export was written."
             )
         for column in df.columns:
-            if any(
-                isinstance(value, str) and len(value) > EXCEL_MAX_CELL_CHARACTERS
-                for value in df[column]
-            ):
+            if isinstance(column, str) and not fits_excel(column):
                 raise ValueError(
-                    f"Excel cells support at most {EXCEL_MAX_CELL_CHARACTERS:,} characters "
+                    f"Excel column headers cannot exceed {EXCEL_MAX_CELL_CHARACTERS:,} "
+                    "UTF-16 code units; select CSV. No export was written."
+                )
+            if ROSTER_EVIDENCE_HEADER in df.attrs and column == df.attrs[ROSTER_EVIDENCE_HEADER]:
+                for value in df[column]:
+                    representative_if_overflow(value)
+                continue
+            if any(isinstance(value, str) and not fits_excel(value) for value in df[column]):
+                raise ValueError(
+                    f"Excel cells support at most {EXCEL_MAX_CELL_CHARACTERS:,} UTF-16 code units "
                     f"(column {column}); select CSV to preserve evidence. No export was written."
                 )
 

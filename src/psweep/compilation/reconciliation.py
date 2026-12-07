@@ -26,6 +26,7 @@ from .data_flattener import to_cell
 from .roster import (
     NA,
     _missing,
+    citation_evidence,
     value_key,
     roster_attributes,
     roster_extras,
@@ -432,13 +433,11 @@ class Reconciler:
             chosen = by_id.get(selections.get(unit))
             support = 0
             if chosen:
-                agreeing = {
-                    o["url"]
-                    for o in observations
-                    if self._key(o["item"], fields) == self._key(chosen["item"], fields)
-                }
-                group_support.append(len(agreeing))  # confidence keeps its marker bookkeeping
-                support = url_support(agreeing)
+                chosen_key = self._key(chosen["item"], fields)
+                agreeing = [o for o in observations if self._key(o["item"], fields) == chosen_key]
+                sources = {o["url"] for o in agreeing}
+                group_support.append(len(sources))  # confidence keeps its marker bookkeeping
+                support = url_support(sources)
             for field in fields:
                 value = self._value(chosen["item"], field) if chosen else None
                 row[field] = NA if _missing(value) else to_cell(value)
@@ -454,6 +453,14 @@ class Reconciler:
                         "support": support,
                         **({"conflict": True} if unit in disputed else {}),
                     }
+                    if field in self.evidence:
+                        ev[field].update(
+                            citation_evidence(
+                                (o["url"], o["item"][field].get("quote"))
+                                for o in (chosen, *agreeing)
+                                if isinstance(o["item"].get(field), dict)
+                            )
+                        )
                     urls.append(chosen["url"])
         if needs:
             ev["_reconciliation"] = {

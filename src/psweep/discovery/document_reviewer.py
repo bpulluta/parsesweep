@@ -17,9 +17,11 @@ import hashlib
 import json
 import math
 import re
+from collections import Counter
 from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import date
+from fractions import Fraction
 from functools import lru_cache
 
 from psweep.utils.evidence import normalize, quote_in_segments
@@ -40,7 +42,7 @@ from .constants import (
     DEFAULT_REVIEW_PREFER_NEWEST,
 )
 from .targets import target_identity
-from .review_policy import iter_review_scopes, validate_review_policy
+from .review_policy import iter_review_scopes, render_review_scope, validate_review_policy
 from .urls import redact_url, redact_urls_in_text
 from .validators import ContentSampler
 import contextlib
@@ -1203,9 +1205,13 @@ class DocumentReviewer:
         return source_date["value"] + first, source_date["value"] + last
 
     def _next_complement(
-        self, candidates: list[dict[str, Any]], covered: set[str]
+        self, candidates: list[dict[str, Any]], covered: Counter[str]
     ) -> dict[str, Any]:
-        """Greedy new coverage; with prefer_newest, provably older editions never win."""
+        """Greedy new coverage, grade, same-scope date, then labels held by fewer selections.
+
+        ``covered`` counts the selected documents carrying each label. With
+        prefer_newest, provably older editions never win.
+        """
 
         if self._prefer_newest:
             # Drop only dated editions that end before another one starts; undated
@@ -1222,6 +1228,11 @@ class DocumentReviewer:
             labels = record["review_evidence"]["coverage"]
             return (len(labels.keys() - covered), record[FIELD_REVIEW_RELEVANCE])
 
+        def gain(record):
+            return sum(
+                Fraction(1, 1 + covered[label]) for label in record["review_evidence"]["coverage"]
+            )
+
         best_score = max(map(score, candidates))
         tied = [record for record in candidates if score(record) == best_score]
         if self._coverage:
@@ -1237,6 +1248,8 @@ class DocumentReviewer:
             if len(scopes) == 1 and all(dates) and len({d["precision"] for d in dates}) == 1:
                 newest = max(d["value"] for d in dates)
                 tied = [r for r in tied if r["review_evidence"]["source_date"]["value"] == newest]
+        best_gain = max(map(gain, tied))
+        tied = [record for record in tied if gain(record) == best_gain]
         return min(tied, key=lambda r: (self._record_source_url(r), str(r.get("path") or "")))
 
     def review(
@@ -1252,19 +1265,40 @@ class DocumentReviewer:
         gradable = [r for r in downloads if r.get("status") == "downloaded" and r.get("path")]
         if not gradable:
             return downloads, notes
+        held: list[dict[str, Any]] = []
+        try:
+            render_review_scope(self._description, self._coverage, {})
+        except ValueError:
+            # Shared-scope records have no target fields to render the review scope from.
+            held = [record for record in gradable if not record.get("target_metadata")]
+            gradable = [record for record in gradable if record.get("target_metadata")]
         # Validate every rendered description before client setup or record mutation.
-        scopes = list(
-            iter_review_scopes(
-                self._description,
-                self._context_fields,
-                self._coverage,
-                (record.get("target_metadata") or {} for record in gradable),
+        scopes = (
+            list(
+                iter_review_scopes(
+                    self._description,
+                    self._context_fields,
+                    self._coverage,
+                    (record.get("target_metadata") or {} for record in gradable),
+                )
             )
+            if gradable
+            else []
         )
-        for record, (description, coverage_map) in zip(gradable, scopes, strict=True):
+        for record in (*held, *gradable):
             for field in tuple(record):
                 if field.startswith("review_"):
                     record.pop(field)
+        for record in held:
+            self._mark_review_failure(
+                record,
+                ReviewError(
+                    "shared-scope document cannot be graded: "
+                    "document_description or coverage requires target fields",
+                    retryable=False,
+                ),
+            )
+        for record, (description, coverage_map) in zip(gradable, scopes, strict=True):
             record[FIELD_REVIEW_SELECTED] = False
             metadata = record.get("target_metadata") or {}
             target_key = str(record.get("target_id") or record.get("target_label") or "_")
@@ -1370,7 +1404,7 @@ class DocumentReviewer:
             from urllib.parse import urlsplit
 
             host_counts: dict[str, int] = {}
-            covered: set[str] = set()
+            covered: Counter[str] = Counter()
             candidates = [
                 record
                 for record in ranked
@@ -1406,7 +1440,7 @@ class DocumentReviewer:
                 candidates.remove(best)
                 host = (urlsplit(self._record_source_url(best)).hostname or "").casefold()
                 host_counts[host] = host_counts.get(host, 0) + 1
-                covered.update(best["review_evidence"]["coverage"])
+                covered.update(best["review_evidence"]["coverage"].keys())
             missing = sorted(self._coverage.keys() - covered)
             if missing:
                 notes.append(
