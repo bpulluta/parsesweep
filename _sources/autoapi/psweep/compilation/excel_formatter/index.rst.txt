@@ -19,6 +19,15 @@ Classes
    psweep.compilation.excel_formatter.ExcelFormatter
 
 
+Functions
+---------
+
+.. autoapisummary::
+
+   psweep.compilation.excel_formatter.fits_excel
+   psweep.compilation.excel_formatter.representative_if_overflow
+
+
 Module Contents
 ---------------
 
@@ -63,5 +72,15 @@ Module Contents
       >>> formatter = ExcelFormatter()
       >>> formatter.save(df, Path("output.xlsx"))
 
+
+
+.. py:function:: fits_excel(text)
+
+   Whether a string fits one Excel cell in UTF-16 code units.
+
+
+.. py:function:: representative_if_overflow(full)
+
+   Return the original representative envelope only for citation-induced overflow.
 
 

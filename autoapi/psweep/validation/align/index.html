@@ -405,7 +405,10 @@
 <tr class="row-odd"><td><p><a class="reference internal" href="#psweep.validation.align.context_fields" title="psweep.validation.align.context_fields"><code class="xref py py-obj docutils literal notranslate"><span class="pre">context_fields</span></code></a>(→ set[str])</p></td>
 <td><p>Context-object fields; an item field of the same name wins, as in compile.</p></td>
 </tr>
-<tr class="row-even"><td><p><a class="reference internal" href="#psweep.validation.align.item_properties" title="psweep.validation.align.item_properties"><code class="xref py py-obj docutils literal notranslate"><span class="pre">item_properties</span></code></a>(→ dict[str, dict])</p></td>
+<tr class="row-even"><td><p><a class="reference internal" href="#psweep.validation.align.csv_chunks" title="psweep.validation.align.csv_chunks"><code class="xref py py-obj docutils literal notranslate"><span class="pre">csv_chunks</span></code></a>(path, usecols, *[, skip_blank_lines])</p></td>
+<td><p>Read only the requested CSV columns, including arbitrarily long evidence fields.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="#psweep.validation.align.item_properties" title="psweep.validation.align.item_properties"><code class="xref py py-obj docutils literal notranslate"><span class="pre">item_properties</span></code></a>(→ dict[str, dict])</p></td>
 <td><p>Item properties in schema order; a row array is replaced by its child properties.</p></td>
 </tr>
 </tbody>
@@ -454,6 +457,12 @@
 <dt class="sig sig-object py" id="psweep.validation.align.context_fields">
 <span class="sig-prename descclassname"><span class="pre">psweep.validation.align.</span></span><span class="sig-name descname"><span class="pre">context_fields</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">metadata</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference internal" href="../../utils/schema_metadata/index.html#psweep.utils.schema_metadata.SchemaMetadata" title="psweep.utils.schema_metadata.SchemaMetadata"><span class="pre">psweep.utils.schema_metadata.SchemaMetadata</span></a></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">set</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">]</span></span></span></span><a class="headerlink" href="#psweep.validation.align.context_fields" title="Link to this definition">¶</a></dt>
 <dd><p>Context-object fields; an item field of the same name wins, as in compile.</p>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="psweep.validation.align.csv_chunks">
+<span class="sig-prename descclassname"><span class="pre">psweep.validation.align.</span></span><span class="sig-name descname"><span class="pre">csv_chunks</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">path</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">pathlib.Path</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">usecols</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">skip_blank_lines</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">True</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#psweep.validation.align.csv_chunks" title="Link to this definition">¶</a></dt>
+<dd><p>Read only the requested CSV columns, including arbitrarily long evidence fields.</p>
 </dd></dl>
 
 <dl class="py function">
@@ -534,6 +543,7 @@
 <li><a class="reference internal" href="#psweep.validation.align.align"><code class="docutils literal notranslate"><span class="pre">align()</span></code></a></li>
 <li><a class="reference internal" href="#psweep.validation.align.columns"><code class="docutils literal notranslate"><span class="pre">columns()</span></code></a></li>
 <li><a class="reference internal" href="#psweep.validation.align.context_fields"><code class="docutils literal notranslate"><span class="pre">context_fields()</span></code></a></li>
+<li><a class="reference internal" href="#psweep.validation.align.csv_chunks"><code class="docutils literal notranslate"><span class="pre">csv_chunks()</span></code></a></li>
 <li><a class="reference internal" href="#psweep.validation.align.item_properties"><code class="docutils literal notranslate"><span class="pre">item_properties()</span></code></a></li>
 </ul>
 </li>

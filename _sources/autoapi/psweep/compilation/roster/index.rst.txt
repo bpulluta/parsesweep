@@ -14,7 +14,9 @@ Functions
 
 .. autoapisummary::
 
+   psweep.compilation.roster.citation_evidence
    psweep.compilation.roster.compile_roster
+   psweep.compilation.roster.evidence_json
    psweep.compilation.roster.roster_attributes
    psweep.compilation.roster.roster_extras
    psweep.compilation.roster.roster_frame
@@ -26,9 +28,19 @@ Functions
 Module Contents
 ---------------
 
+.. py:function:: citation_evidence(pairs: collections.abc.Iterable[tuple[Any, Any]]) -> dict
+
+   Keep distinct recorded pairs verbatim, in representative-first input order.
+
+
 .. py:function:: compile_roster(records: collections.abc.Iterable[dict[str, Any]], metadata, roster: psweep.extraction.roster.Roster, targets_spec: Any) -> tuple[pandas.DataFrame, dict[str, int]]
 
    Return the roster-shaped frame (field-name columns) and accounting stats.
+
+
+.. py:function:: evidence_json(evidence: dict) -> str
+
+   Keep JSON quotes lossless even when a source contains XML-forbidden characters.
 
 
 .. py:function:: roster_attributes(metadata, roster: psweep.extraction.roster.Roster) -> tuple[list[str], set[str]]

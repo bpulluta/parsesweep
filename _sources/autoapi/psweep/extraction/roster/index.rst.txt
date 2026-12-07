@@ -24,11 +24,13 @@ Functions
 .. autoapisummary::
 
    psweep.extraction.roster.batch
+   psweep.extraction.roster.batch_local
    psweep.extraction.roster.candidate_hash
    psweep.extraction.roster.candidates_block
    psweep.extraction.roster.evidence_nodes
    psweep.extraction.roster.load_roster
    psweep.extraction.roster.roster_fields
+   psweep.extraction.roster.scan_alias_windows
    psweep.extraction.roster.scan_candidates
    psweep.extraction.roster.verify_quotes
 
@@ -47,6 +49,9 @@ Module Contents
 .. py:class:: Roster
 
    Target identities indexed by n-grams of their name field.
+
+   ``aliases`` maps exact alias tokens to their owners and is kept apart from
+   ``index``: aliases match only through :func:`scan_alias_windows`.
 
 
    .. py:method:: build(rows: collections.abc.Iterable[dict[str, Any]], fields: collections.abc.Sequence[str]) -> Roster
@@ -76,14 +81,24 @@ Module Contents
    Group spans in document order so each call's text fits ``budget``.
 
 
-.. py:function:: candidate_hash(roster: Roster, target_ids: collections.abc.Iterable[str]) -> str
+.. py:function:: batch_local(roster: Roster, spans: list[tuple[str, set[str]]], windows: list[tuple[str, str, str]], max_context: int, prefix_len: int) -> list[tuple[str, list[str]]]
 
-   Stable hash of the candidate target identities.
+   Group canonical spans, then alias windows, so each call fits ``max_context``.
+
+   A batch carries only its own items' ids, and its text, its own candidate
+   block and the ``prefix_len`` source-context prefix stay within
+   ``max_context``. An oversized span is split at line boundaries and each
+   piece keeps only the span ids whose name is on one of its lines.
 
 
-.. py:function:: candidates_block(roster: Roster, target_ids: collections.abc.Iterable[str]) -> str
+.. py:function:: candidate_hash(roster: Roster, target_ids: collections.abc.Iterable[str], alias_windows: collections.abc.Sequence[tuple[str, str, str]] = ()) -> str
 
-   Prompt block listing the candidate target identities.
+   Stable hash of the candidate identities and, when present, the alias hits.
+
+
+.. py:function:: candidates_block(roster: Roster, target_ids: collections.abc.Iterable[str], alias_windows: collections.abc.Sequence[tuple[str, str, str]] = ()) -> str
+
+   Prompt block listing the candidate identities, with this document's alias hints.
 
 
 .. py:function:: evidence_nodes(node: Any, path: collections.abc.Sequence[str], location: str = '')
@@ -99,6 +114,17 @@ Module Contents
 .. py:function:: roster_fields(inputs: dict[str, Any], key_fields: collections.abc.Sequence[str]) -> tuple[str, ...] | None
 
    Roster mode is on iff targets exist and key_fields equal partition_by.
+
+
+.. py:function:: scan_alias_windows(text: str, roster: Roster) -> list[tuple[str, str, str]]
+
+   Return ``(window, target_id, alias)`` alias hits in document order.
+
+   Runs on the whole document, before sectioning. An alias hits a labelled row
+   only through the row's first cell (``Label: <alias> | ... | State: AZ``) and
+   a card only as a line that is exactly the alias followed by a line that is
+   exactly a state; the state must be one of the owner's states, on that row or
+   card. ``alias`` is the name as written in the source.
 
 
 .. py:function:: scan_candidates(text: str, roster: Roster) -> list[tuple[str, set[str]]]

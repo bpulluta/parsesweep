@@ -374,6 +374,94 @@
 and this project adheres to <a class="reference external" href="https://semver.org/spec/v2.0.0.html">Semantic Versioning</a>.</p>
 <section id="unreleased">
 <h2><a class="reference external" href="https://github.com/bpulluta/parsesweep/compare/v2.0.1...HEAD">Unreleased</a><a class="headerlink" href="#unreleased" title="Link to this heading">¶</a></h2>
+<section id="added-field-level-citations-in-roster-output">
+<h3>Added (field-level citations in roster output)<a class="headerlink" href="#added-field-level-citations-in-roster-output" title="Link to this heading">¶</a></h3>
+<ul class="simple">
+<li><p>Compiled roster evidence fields retain distinct URL/quote pairs from agreeing
+observations, so consumers can attribute each value without guessing from
+row-wide sources. The representative evidence, winner, support, confidence
+and validation judge inputs are unchanged.</p></li>
+<li><p>Roster tables rebuild once on the new compile fingerprint. This does not
+invalidate extraction, discovery, review grades or cached reconciliation
+decisions; rows-mode tables are unaffected.</p></li>
+</ul>
+</section>
+<section id="fixed-crawled-links-in-search-driven-discovery">
+<h3>Fixed (crawled links in search-driven discovery)<a class="headerlink" href="#fixed-crawled-links-in-search-driven-discovery" title="Link to this heading">¶</a></h3>
+<ul class="simple">
+<li><p>Crawled links are now downloaded even when their target also has search results. Before,
+every crawled link scored below the search-result quality bar and was silently skipped
+whenever the same target had a viable search result, so only links from target-less
+pages survived. Crawl selection filters and budgets still apply; review grades them.</p></li>
+<li><p>A link crawled from a shared <code class="docutils literal notranslate"><span class="pre">discovery.sources</span></code> page no longer aborts review for the
+whole run when <code class="docutils literal notranslate"><span class="pre">document_description</span></code> or <code class="docutils literal notranslate"><span class="pre">coverage</span></code> needs target fields. That document
+is held (<code class="docutils literal notranslate"><span class="pre">review_failed</span></code>, not retryable, not curated) with the reason
+<code class="docutils literal notranslate"><span class="pre">shared-scope</span> <span class="pre">document</span> <span class="pre">cannot</span> <span class="pre">be</span> <span class="pre">graded</span></code>; every other document is graded as usual.</p></li>
+<li><p>Crawled links now count against <code class="docutils literal notranslate"><span class="pre">selection.max_per_target</span></code>, as documented. Before, the
+post-crawl selection applied filters only, so one link-rich page could add hundreds of
+downloads to a single target and spend its whole <code class="docutils literal notranslate"><span class="pre">runtime.max_review_calls</span></code> budget.
+Each target now keeps at most <code class="docutils literal notranslate"><span class="pre">max_per_target</span></code> eligible crawled links per discovery
+stage, in selection order, as a separate pool from its search results. Pagination of a
+configured page and links crawled from shared <code class="docutils literal notranslate"><span class="pre">discovery.sources</span></code> pages (no target) are
+not capped, and capped links do not consume <code class="docutils literal notranslate"><span class="pre">runtime.max_files</span></code>. A resumed target’s
+earlier crawled links keep their slots, so a rerun admits no extra links, and a long
+capped listing is crawled in a few passes rather than one page refetch per link.</p></li>
+<li><p>Impact: domains that combine search with <code class="docutils literal notranslate"><span class="pre">crawl.max_depth</span> <span class="pre">&gt;</span> <span class="pre">0</span></code> now download and grade
+up to <code class="docutils literal notranslate"><span class="pre">max_per_target</span></code> crawled links per target (more downloads and review calls).
+Domains that crawl link-rich pages download fewer links than before. Review cache keys
+are unchanged, so existing documents are not regraded. No extraction cache impact.</p></li>
+</ul>
+</section>
+<section id="added-roster-target-aliases">
+<h3>Added (roster target aliases)<a class="headerlink" href="#added-roster-target-aliases" title="Link to this heading">¶</a></h3>
+<ul class="simple">
+<li><p>Optional reserved target column <code class="docutils literal notranslate"><span class="pre">aliases</span></code> (<code class="docutils literal notranslate"><span class="pre">a|b</span></code> in CSV, a list in JSON/inline rows) so
+roster extraction can match shared listings that write <code class="docutils literal notranslate"><span class="pre">Phoenix</span></code> for the roster name
+<code class="docutils literal notranslate"><span class="pre">Phoenix</span> <span class="pre">city</span></code>. An alias matches only the first cell of a labelled row or an exact card
+line, and only with state evidence on that row or card that agrees with the target’s
+state; it never changes target identity, discovery metadata or <code class="docutils literal notranslate"><span class="pre">states()</span></code> evidence.
+Aliases need a state-valued <code class="docutils literal notranslate"><span class="pre">partition_by</span></code> field; aliases shared within a state are
+dropped with a warning. Alias-hit documents batch per window, and the candidate block
+notes <code class="docutils literal notranslate"><span class="pre">(listed</span> <span class="pre">in</span> <span class="pre">this</span> <span class="pre">source</span> <span class="pre">as</span> <span class="pre">&quot;...&quot;)</span></code> for those targets.</p></li>
+<li><p>Strict validation: blank or non-string alias items, <code class="docutils literal notranslate"><span class="pre">aliases</span></code> produced by a
+<code class="docutils literal notranslate"><span class="pre">cross_product</span></code> dimension, and <code class="docutils literal notranslate"><span class="pre">partition_by</span></code> naming <code class="docutils literal notranslate"><span class="pre">urls</span></code>, <code class="docutils literal notranslate"><span class="pre">query</span></code> or <code class="docutils literal notranslate"><span class="pre">aliases</span></code> fail.</p></li>
+<li><p>Cache impact: domains without aliases see no change. Shared documents with alias hits
+re-extract once (paid). Adding the <code class="docutils literal notranslate"><span class="pre">aliases</span></code> column causes one local compile rebuild
+(no LLM calls). No regrade, no rediscovery.</p></li>
+</ul>
+</section>
+<section id="fixed-concurrent-pdf-ocr">
+<h3>Fixed (concurrent PDF OCR)<a class="headerlink" href="#fixed-concurrent-pdf-ocr" title="Link to this heading">¶</a></h3>
+<ul class="simple">
+<li><p>Raster-page OCR is now serialized process-wide. Discovery reads PDFs on a thread pool, and
+concurrent OCR collided in Leptonica (<code class="docutils literal notranslate"><span class="pre">Attempt</span> <span class="pre">to</span> <span class="pre">use</span> <span class="pre">Leptonica</span> <span class="pre">from</span> <span class="pre">2</span> <span class="pre">threads</span> <span class="pre">at</span> <span class="pre">once!</span></code>) or
+in the process-global stderr swap (<code class="docutils literal notranslate"><span class="pre">[Errno</span> <span class="pre">9]</span> <span class="pre">Bad</span> <span class="pre">file</span> <span class="pre">descriptor</span></code>). The first error dropped
+the whole document’s text (reviewed as <code class="docutils literal notranslate"><span class="pre">skipped_unreadable</span></code>); the second left raster pages
+<code class="docutils literal notranslate"><span class="pre">unreadable</span></code>. Native-text pages still read in parallel.</p></li>
+<li><p>Cache impact: none invalidated. Failed reads were never cached: the raw-OCR page cache stores
+only successful OCR, the <code class="docutils literal notranslate"><span class="pre">.text/</span></code> cache never stores PDF reads, and unreadable documents
+write no review grade. Affected scanned PDFs are re-read on the next run; documents
+previously skipped as unreadable are graded then (normal review calls for those documents
+only), and partial extraction records are re-extracted as before. Other documents keep their
+cached grades and extractions, including a grade made from a partially OCR’d document (the
+review cache is keyed by source content, not text), so no domain is regraded.</p></li>
+</ul>
+</section>
+<section id="fixed-coverage-balanced-review-selection-ties">
+<h3>Fixed (coverage-balanced review selection ties)<a class="headerlink" href="#fixed-coverage-balanced-review-selection-ties" title="Link to this heading">¶</a></h3>
+<ul class="simple">
+<li><p>With <code class="docutils literal notranslate"><span class="pre">document_review.coverage</span></code>, once every configured label was covered, equally graded
+candidates tied and the alphabetically first URL won, so single-label pages could take
+<code class="docutils literal notranslate"><span class="pre">keep_top</span></code> slots ahead of multi-label primary documents. The order is now new coverage,
+grade, the same-scope newest-date tie-break, then documents whose labels are carried by
+fewer already-selected documents (each label adds 1/(1 + selections already carrying
+it)), then the URL/path tie-break. Selection is unchanged where new coverage, grade or
+date already decided, and for domains without coverage.</p></li>
+<li><p>Cache impact: no review regrade and no rediscovery. On the next <code class="docutils literal notranslate"><span class="pre">discover</span></code> run, domains
+with <code class="docutils literal notranslate"><span class="pre">document_review.coverage</span></code> and tied grades may select different curated documents;
+newly selected documents are extracted once (paid).</p></li>
+</ul>
+</section>
 <section id="added-per-cell-support-in-compiled-evidence">
 <h3>Added (per-cell support in compiled evidence)<a class="headerlink" href="#added-per-cell-support-in-compiled-evidence" title="Link to this heading">¶</a></h3>
 <ul class="simple">
@@ -1373,6 +1461,11 @@ CLI, YAML config, and JSON-schema-driven extraction.</p>
             <ul>
 <li><a class="reference internal" href="#">Changelog</a><ul>
 <li><a class="reference internal" href="#unreleased">Unreleased</a><ul>
+<li><a class="reference internal" href="#added-field-level-citations-in-roster-output">Added (field-level citations in roster output)</a></li>
+<li><a class="reference internal" href="#fixed-crawled-links-in-search-driven-discovery">Fixed (crawled links in search-driven discovery)</a></li>
+<li><a class="reference internal" href="#added-roster-target-aliases">Added (roster target aliases)</a></li>
+<li><a class="reference internal" href="#fixed-concurrent-pdf-ocr">Fixed (concurrent PDF OCR)</a></li>
+<li><a class="reference internal" href="#fixed-coverage-balanced-review-selection-ties">Fixed (coverage-balanced review selection ties)</a></li>
 <li><a class="reference internal" href="#added-per-cell-support-in-compiled-evidence">Added (per-cell support in compiled evidence)</a></li>
 <li><a class="reference internal" href="#added-identity-phrases-for-page-targeting">Added (identity phrases for page targeting)</a></li>
 <li><a class="reference internal" href="#fixed-model-answers-with-raw-control-characters">Fixed (model answers with raw control characters)</a></li>

@@ -375,8 +375,14 @@
 <div class="table-wrapper autosummary longtable docutils container">
 <table class="autosummary longtable docutils align-default">
 <tbody>
-<tr class="row-odd"><td><p><a class="reference internal" href="#psweep.compilation.roster.compile_roster" title="psweep.compilation.roster.compile_roster"><code class="xref py py-obj docutils literal notranslate"><span class="pre">compile_roster</span></code></a>(→ tuple[pandas.DataFrame, dict[str, int]])</p></td>
+<tr class="row-odd"><td><p><a class="reference internal" href="#psweep.compilation.roster.citation_evidence" title="psweep.compilation.roster.citation_evidence"><code class="xref py py-obj docutils literal notranslate"><span class="pre">citation_evidence</span></code></a>(→ dict)</p></td>
+<td><p>Keep distinct recorded pairs verbatim, in representative-first input order.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="#psweep.compilation.roster.compile_roster" title="psweep.compilation.roster.compile_roster"><code class="xref py py-obj docutils literal notranslate"><span class="pre">compile_roster</span></code></a>(→ tuple[pandas.DataFrame, dict[str, int]])</p></td>
 <td><p>Return the roster-shaped frame (field-name columns) and accounting stats.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="#psweep.compilation.roster.evidence_json" title="psweep.compilation.roster.evidence_json"><code class="xref py py-obj docutils literal notranslate"><span class="pre">evidence_json</span></code></a>(→ str)</p></td>
+<td><p>Keep JSON quotes lossless even when a source contains XML-forbidden characters.</p></td>
 </tr>
 <tr class="row-even"><td><p><a class="reference internal" href="#psweep.compilation.roster.roster_attributes" title="psweep.compilation.roster.roster_attributes"><code class="xref py py-obj docutils literal notranslate"><span class="pre">roster_attributes</span></code></a>(→ tuple[list[str], set[str]])</p></td>
 <td><p>Derive output attributes and evidence fields once from the schema contract.</p></td>
@@ -403,9 +409,21 @@
 <section id="module-contents">
 <h2>Module Contents<a class="headerlink" href="#module-contents" title="Link to this heading">¶</a></h2>
 <dl class="py function">
+<dt class="sig sig-object py" id="psweep.compilation.roster.citation_evidence">
+<span class="sig-prename descclassname"><span class="pre">psweep.compilation.roster.</span></span><span class="sig-name descname"><span class="pre">citation_evidence</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">pairs</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">collections.abc.Iterable</span><span class="p"><span class="pre">[</span></span><span class="pre">tuple</span><span class="p"><span class="pre">[</span></span><span class="pre">Any</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">Any</span><span class="p"><span class="pre">]</span></span><span class="p"><span class="pre">]</span></span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">dict</span></span></span><a class="headerlink" href="#psweep.compilation.roster.citation_evidence" title="Link to this definition">¶</a></dt>
+<dd><p>Keep distinct recorded pairs verbatim, in representative-first input order.</p>
+</dd></dl>
+
+<dl class="py function">
 <dt class="sig sig-object py" id="psweep.compilation.roster.compile_roster">
 <span class="sig-prename descclassname"><span class="pre">psweep.compilation.roster.</span></span><span class="sig-name descname"><span class="pre">compile_roster</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">records</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">collections.abc.Iterable</span><span class="p"><span class="pre">[</span></span><span class="pre">dict</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">Any</span><span class="p"><span class="pre">]</span></span><span class="p"><span class="pre">]</span></span></span></em>, <em class="sig-param"><span class="n"><span class="pre">metadata</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">roster</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference internal" href="../../extraction/roster/index.html#psweep.extraction.roster.Roster" title="psweep.extraction.roster.Roster"><span class="pre">psweep.extraction.roster.Roster</span></a></span></em>, <em class="sig-param"><span class="n"><span class="pre">targets_spec</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Any</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">tuple</span><span class="p"><span class="pre">[</span></span><span class="pre">pandas.DataFrame</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">dict</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">int</span><span class="p"><span class="pre">]</span></span><span class="p"><span class="pre">]</span></span></span></span><a class="headerlink" href="#psweep.compilation.roster.compile_roster" title="Link to this definition">¶</a></dt>
 <dd><p>Return the roster-shaped frame (field-name columns) and accounting stats.</p>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="psweep.compilation.roster.evidence_json">
+<span class="sig-prename descclassname"><span class="pre">psweep.compilation.roster.</span></span><span class="sig-name descname"><span class="pre">evidence_json</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">evidence</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">dict</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">str</span></span></span><a class="headerlink" href="#psweep.compilation.roster.evidence_json" title="Link to this definition">¶</a></dt>
+<dd><p>Keep JSON quotes lossless even when a source contains XML-forbidden characters.</p>
 </dd></dl>
 
 <dl class="py function">
@@ -510,7 +528,9 @@
 <li><a class="reference internal" href="#">psweep.compilation.roster</a><ul>
 <li><a class="reference internal" href="#functions">Functions</a></li>
 <li><a class="reference internal" href="#module-contents">Module Contents</a><ul>
+<li><a class="reference internal" href="#psweep.compilation.roster.citation_evidence"><code class="docutils literal notranslate"><span class="pre">citation_evidence()</span></code></a></li>
 <li><a class="reference internal" href="#psweep.compilation.roster.compile_roster"><code class="docutils literal notranslate"><span class="pre">compile_roster()</span></code></a></li>
+<li><a class="reference internal" href="#psweep.compilation.roster.evidence_json"><code class="docutils literal notranslate"><span class="pre">evidence_json()</span></code></a></li>
 <li><a class="reference internal" href="#psweep.compilation.roster.roster_attributes"><code class="docutils literal notranslate"><span class="pre">roster_attributes()</span></code></a></li>
 <li><a class="reference internal" href="#psweep.compilation.roster.roster_extras"><code class="docutils literal notranslate"><span class="pre">roster_extras()</span></code></a></li>
 <li><a class="reference internal" href="#psweep.compilation.roster.roster_frame"><code class="docutils literal notranslate"><span class="pre">roster_frame()</span></code></a></li>

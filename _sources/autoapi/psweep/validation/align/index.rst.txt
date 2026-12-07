@@ -28,6 +28,7 @@ Functions
    psweep.validation.align.align
    psweep.validation.align.columns
    psweep.validation.align.context_fields
+   psweep.validation.align.csv_chunks
    psweep.validation.align.item_properties
 
 
@@ -67,6 +68,11 @@ Module Contents
 .. py:function:: context_fields(metadata: psweep.utils.schema_metadata.SchemaMetadata) -> set[str]
 
    Context-object fields; an item field of the same name wins, as in compile.
+
+
+.. py:function:: csv_chunks(path: pathlib.Path, usecols, *, skip_blank_lines=True)
+
+   Read only the requested CSV columns, including arbitrarily long evidence fields.
 
 
 .. py:function:: item_properties(metadata: psweep.utils.schema_metadata.SchemaMetadata, row_array: str | None) -> dict[str, dict]

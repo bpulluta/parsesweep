@@ -611,12 +611,18 @@ LLM credentials unless <code class="docutils literal notranslate"><span class="p
 </tbody>
 </table>
 </div>
-<p>Each target row is one target. Every column except <code class="docutils literal notranslate"><span class="pre">urls</span></code> and <code class="docutils literal notranslate"><span class="pre">query</span></code> is
-metadata: it fills query templates, partitions output and is recorded as
-provenance. <code class="docutils literal notranslate"><span class="pre">urls</span></code> lists the target’s own documents or pages (a list, or <code class="docutils literal notranslate"><span class="pre">a|b</span></code>
+<p>Each target row is one target. Every column except <code class="docutils literal notranslate"><span class="pre">urls</span></code>, <code class="docutils literal notranslate"><span class="pre">query</span></code> and
+<code class="docutils literal notranslate"><span class="pre">aliases</span></code> is metadata: it fills query templates, partitions output and is
+recorded as provenance. <code class="docutils literal notranslate"><span class="pre">urls</span></code> lists the target’s own documents or pages (a list, or <code class="docutils literal notranslate"><span class="pre">a|b</span></code>
 in a CSV cell) and bypasses relevance selection, but obeys explicitly enabled
-PDF screening; <code class="docutils literal notranslate"><span class="pre">query</span></code> replaces <code class="docutils literal notranslate"><span class="pre">queries</span></code> for that row. Discovery never infers geography from query text. CSV headers
-may carry a UTF-8 BOM.</p>
+PDF screening; <code class="docutils literal notranslate"><span class="pre">query</span></code> replaces <code class="docutils literal notranslate"><span class="pre">queries</span></code> for that row. Discovery never infers geography from query text.
+<code class="docutils literal notranslate"><span class="pre">aliases</span></code> lists other names shared sources use for the target (a list of
+strings, or <code class="docutils literal notranslate"><span class="pre">a|b</span></code> in a CSV cell; blank means none), for example <code class="docutils literal notranslate"><span class="pre">Phoenix</span></code> for
+the roster name <code class="docutils literal notranslate"><span class="pre">Phoenix</span> <span class="pre">city</span></code>; see <a class="reference internal" href="#roster-anchored-extraction">Roster-anchored extraction</a>.
+Each alias must contain text, duplicates are dropped, and aliases never change
+target identity. <code class="docutils literal notranslate"><span class="pre">aliases</span></code> is row-owned: a <code class="docutils literal notranslate"><span class="pre">cross_product</span></code> dimension may not
+produce it, and none of <code class="docutils literal notranslate"><span class="pre">urls</span></code>, <code class="docutils literal notranslate"><span class="pre">query</span></code> or <code class="docutils literal notranslate"><span class="pre">aliases</span></code> may be named in
+<code class="docutils literal notranslate"><span class="pre">partition_by</span></code>. CSV headers may carry a UTF-8 BOM.</p>
 <p>A target’s identity is its <code class="docutils literal notranslate"><span class="pre">partition_by</span></code> values (every metadata column when
 <code class="docutils literal notranslate"><span class="pre">partition_by</span></code> is unset). Identity names the target in checkpoints, review
 prompts and curated ownership, so it must be unique: duplicate rows fail with
@@ -730,7 +736,15 @@ dropped from candidate URLs.</p>
 </div>
 <p>When <code class="docutils literal notranslate"><span class="pre">max_depth</span> <span class="pre">&gt;</span> <span class="pre">0</span></code>, every HTML candidate (configured URL or search result) is
 fetched once to look for links; crawled links are ordinary candidates, except
-query variants of a configured page (its pagination), which belong to that page.</p>
+query variants of a configured page (its pagination), which belong to that page.
+Crawled links are downloaded regardless of the search-result quality bar and graded by
+document review. Selection filters and budgets still apply, and each target keeps at
+most <code class="docutils literal notranslate"><span class="pre">selection.max_per_target</span></code> eligible crawled links per discovery stage, in selection
+order, separately from its search results. When a target resumes, links an earlier run
+already settled keep their places in that count. Links from shared <code class="docutils literal notranslate"><span class="pre">sources</span></code> pages belong to
+no target and are bounded only by <code class="docutils literal notranslate"><span class="pre">runtime.max_files</span></code>. Links crawled from
+shared <code class="docutils literal notranslate"><span class="pre">sources</span></code> cannot be graded against a target-templated <code class="docutils literal notranslate"><span class="pre">document_description</span></code>
+(or <code class="docutils literal notranslate"><span class="pre">coverage</span></code>) and are held, not curated, with that reason.</p>
 </section>
 <section id="runtime-and-retry-policy">
 <h3><code class="docutils literal notranslate"><span class="pre">runtime</span></code> and <code class="docutils literal notranslate"><span class="pre">retry_policy</span></code><a class="headerlink" href="#runtime-and-retry-policy" title="Link to this heading">¶</a></h3>
@@ -745,7 +759,7 @@ query variants of a configured page (its pagination), which belong to that page.
 <tbody>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">runtime.max_files</span></code></p></td>
 <td><p>unbounded</p></td>
-<td><p>Download budget per run; configured URLs never count, and neither do linked documents that selection eligibility drops after crawling.</p></td>
+<td><p>Download budget per run; configured URLs never count, and neither do linked documents that selection drops after crawling (filters or the per-target cap).</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">runtime.timeout_seconds</span></code></p></td>
 <td><p>per operation: search 45 s, robots/ToS checks 15 s, downloads 60 s, crawled pages 30 s, code-host API 30 s</p></td>
@@ -799,7 +813,7 @@ target’s caps.</p>
 <tbody>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">max_per_target</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">1</span></code></p></td>
-<td><p>Acquisition count per target. Must be ≥ <code class="docutils literal notranslate"><span class="pre">document_review.keep_top</span></code>.</p></td>
+<td><p>Acquisition count per target, applied separately to search results and to crawled links. Must be ≥ <code class="docutils literal notranslate"><span class="pre">document_review.keep_top</span></code>.</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">max_per_host_per_target</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">0</span></code> (off)</p></td>
@@ -1024,8 +1038,10 @@ the deciding source content or identifies what is absent. In
 for what was published); selection keeps at most <code class="docutils literal notranslate"><span class="pre">keep_top</span></code> non-redundant primaries per target. Without
 coverage, grades then reproducible provenance break ties (with <code class="docutils literal notranslate"><span class="pre">prefer_newest</span></code>,
 provably older dated editions are excluded first). With coverage, newly
-covered verified labels take priority, then grade; supported publication dates
-break ties only for matching scope/claim-kind and compatible date precision.
+covered verified labels take priority, then grade, then supported publication
+dates (only for matching scope/claim-kind and compatible date precision), then
+labels carried by fewer already-selected documents (each label adds 1/(1 +
+documents already selected with it)), then provenance.
 Grades are cached by content and grading inputs in
 <code class="docutils literal notranslate"><span class="pre">discovered/.review_cache/</span></code> and reused across runs. Recordings are graded on
 their transcript: a run’s copy inherits the curated copy’s transcript (matched
@@ -1630,6 +1646,22 @@ addresses (<code class="docutils literal notranslate"><span class="pre">,</span>
 roster name. Without evidence every candidate is kept. Names unique to one
 target are never dropped. Partial overlap between <code class="docutils literal notranslate"><span class="pre">key_fields</span></code> and
 <code class="docutils literal notranslate"><span class="pre">partition_by</span></code> is an error.</p>
+<p>Target <code class="docutils literal notranslate"><span class="pre">aliases</span></code> are matched separately and only in two exact layouts, each
+with its own state evidence: a tabular row whose <strong>first</strong> cell value is the
+alias (<code class="docutils literal notranslate"><span class="pre">Jurisdiction</span> <span class="pre">Name:</span> <span class="pre">Phoenix</span> <span class="pre">|</span> <span class="pre">...</span> <span class="pre">|</span> <span class="pre">State:</span> <span class="pre">AZ</span></code>; an alias matches a
+tabular row only through the row’s first column, and every state-labelled cell
+of the row must name one of the target’s states), or a card line that is
+exactly the alias followed by a line that is exactly the target’s state code or
+name (<code class="docutils literal notranslate"><span class="pre">Phoenix</span></code> / <code class="docutils literal notranslate"><span class="pre">AZ</span></code>). Prose such as <code class="docutils literal notranslate"><span class="pre">City</span> <span class="pre">of</span> <span class="pre">Phoenix</span></code> never matches an
+alias, and aliases are not roster names for state evidence. Aliases therefore
+need a state-valued <code class="docutils literal notranslate"><span class="pre">partition_by</span></code> field. An alias claimed by two targets in an
+overlapping state, or equal to another same-state target’s roster name, is
+dropped for every owner with one warning. Each alias hit is its own candidate
+window, and the prompt notes <code class="docutils literal notranslate"><span class="pre">(listed</span> <span class="pre">in</span> <span class="pre">this</span> <span class="pre">source</span> <span class="pre">as</span> <span class="pre">&quot;Phoenix&quot;)</span></code> for
+targets admitted by an alias hit in that document. A shared document with
+alias hits is batched per window, so each call names only the targets of its
+own windows; a window whose candidate block alone exceeds <code class="docutils literal notranslate"><span class="pre">max_context</span></code> fails
+the document instead of being truncated.</p>
 </section>
 <section id="audio">
 <h3>Audio<a class="headerlink" href="#audio" title="Link to this heading">¶</a></h3>
@@ -1735,6 +1767,12 @@ independence or authority score: several URLs can copy one claim, and local or
 manual evidence without a URL can populate a valid cell with <code class="docutils literal notranslate"><span class="pre">support:</span> <span class="pre">0</span></code>.
 Compare counts only within the same resolver and group settings, and look at
 the sources.</p>
+<p>For an evidence field, <code class="docutils literal notranslate"><span class="pre">citations</span></code> lists distinct <code class="docutils literal notranslate"><span class="pre">{url,</span> <span class="pre">quote}</span></code> pairs from
+observations that support its selected value (under reconciliation, the selected
+atomic unit). The representative pair comes first when it has both a URL and a
+quote. Blank URLs or quotes do not form citations. Use the field’s pairs for
+attribution: the row-wide <code class="docutils literal notranslate"><span class="pre">sources</span></code> can include documents that support other
+fields.</p>
 <p><code class="docutils literal notranslate"><span class="pre">confidence</span></code> is a row-level flag, not a quality score, and it is not derived
 from <code class="docutils literal notranslate"><span class="pre">support</span></code>. Without reconciliation it is the lowest level over the populated
 cells: <code class="docutils literal notranslate"><span class="pre">high</span></code> when two or more recorded sources agree, <code class="docutils literal notranslate"><span class="pre">medium</span></code> for one, <code class="docutils literal notranslate"><span class="pre">low</span></code>
@@ -1745,7 +1783,10 @@ populated cell has several supporting URLs), otherwise <code class="docutils lit
 the weakest unit’s source agreement. Manual or blank-URL sources still count
 toward this existing bookkeeping, which is why it can differ from <code class="docutils literal notranslate"><span class="pre">support</span></code>.</p>
 <p>Excel batches above 1,048,575 rows or with cells over 32,767 characters fail
-before export; use CSV for large outputs.</p>
+before export, with one exception: if only the added <code class="docutils literal notranslate"><span class="pre">citations</span></code> make a roster
+evidence cell too large, the cell retains the representative evidence and its
+comment points to the full JSON on a separate worksheet. CSV keeps the full
+JSON in the cell. Prefer CSV for bulk evidence.</p>
 <section id="optional-evidence-reconciliation">
 <h3>Optional evidence reconciliation<a class="headerlink" href="#optional-evidence-reconciliation" title="Link to this heading">¶</a></h3>
 <p><code class="docutils literal notranslate"><span class="pre">compilation.reconciliation</span></code> is opt-in and requires roster mode. It selects

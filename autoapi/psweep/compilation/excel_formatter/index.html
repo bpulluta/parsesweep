@@ -383,6 +383,21 @@
 </table>
 </div>
 </section>
+<section id="functions">
+<h2>Functions<a class="headerlink" href="#functions" title="Link to this heading">¶</a></h2>
+<div class="table-wrapper autosummary longtable docutils container">
+<table class="autosummary longtable docutils align-default">
+<tbody>
+<tr class="row-odd"><td><p><a class="reference internal" href="#psweep.compilation.excel_formatter.fits_excel" title="psweep.compilation.excel_formatter.fits_excel"><code class="xref py py-obj docutils literal notranslate"><span class="pre">fits_excel</span></code></a>(text)</p></td>
+<td><p>Whether a string fits one Excel cell in UTF-16 code units.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="#psweep.compilation.excel_formatter.representative_if_overflow" title="psweep.compilation.excel_formatter.representative_if_overflow"><code class="xref py py-obj docutils literal notranslate"><span class="pre">representative_if_overflow</span></code></a>(full)</p></td>
+<td><p>Return the original representative envelope only for citation-induced overflow.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
 <section id="module-contents">
 <h2>Module Contents<a class="headerlink" href="#module-contents" title="Link to this heading">¶</a></h2>
 <dl class="py class">
@@ -426,6 +441,18 @@ are center-aligned. Defaults to
 </div>
 </dd></dl>
 
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="psweep.compilation.excel_formatter.fits_excel">
+<span class="sig-prename descclassname"><span class="pre">psweep.compilation.excel_formatter.</span></span><span class="sig-name descname"><span class="pre">fits_excel</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">text</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#psweep.compilation.excel_formatter.fits_excel" title="Link to this definition">¶</a></dt>
+<dd><p>Whether a string fits one Excel cell in UTF-16 code units.</p>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="psweep.compilation.excel_formatter.representative_if_overflow">
+<span class="sig-prename descclassname"><span class="pre">psweep.compilation.excel_formatter.</span></span><span class="sig-name descname"><span class="pre">representative_if_overflow</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">full</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#psweep.compilation.excel_formatter.representative_if_overflow" title="Link to this definition">¶</a></dt>
+<dd><p>Return the original representative envelope only for citation-induced overflow.</p>
 </dd></dl>
 
 </section>
@@ -491,11 +518,14 @@ are center-aligned. Defaults to
             <ul>
 <li><a class="reference internal" href="#">psweep.compilation.excel_formatter</a><ul>
 <li><a class="reference internal" href="#classes">Classes</a></li>
+<li><a class="reference internal" href="#functions">Functions</a></li>
 <li><a class="reference internal" href="#module-contents">Module Contents</a><ul>
 <li><a class="reference internal" href="#psweep.compilation.excel_formatter.ExcelFormatter"><code class="docutils literal notranslate"><span class="pre">ExcelFormatter</span></code></a><ul>
 <li><a class="reference internal" href="#psweep.compilation.excel_formatter.ExcelFormatter.save"><code class="docutils literal notranslate"><span class="pre">ExcelFormatter.save()</span></code></a></li>
 </ul>
 </li>
+<li><a class="reference internal" href="#psweep.compilation.excel_formatter.fits_excel"><code class="docutils literal notranslate"><span class="pre">fits_excel()</span></code></a></li>
+<li><a class="reference internal" href="#psweep.compilation.excel_formatter.representative_if_overflow"><code class="docutils literal notranslate"><span class="pre">representative_if_overflow()</span></code></a></li>
 </ul>
 </li>
 </ul>
