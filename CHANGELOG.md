@@ -13,6 +13,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   4.2.9; 4.3.0 is the first release that fixes all of them. No other locked
   package changes, and no cache or output is invalidated.
 
+### Changed (CI actions on Node 24)
+- The workflows now pin `actions/checkout` v7.0.1, `actions/upload-artifact` v7.0.2,
+  `actions/download-artifact` v8.0.2, `prefix-dev/setup-pixi` v0.11.3 and
+  `peter-evans/create-pull-request` v8.1.1. Every pin is a commit SHA and replaces
+  the Node 20 releases. An artifact download whose hash does not match now fails
+  the job instead of only warning. Runtime behaviour, caches and outputs are
+  unchanged.
+
 ### Added (field-level citations in roster output)
 - Compiled roster evidence fields retain distinct URL/quote pairs from agreeing
   observations, so consumers can attribute each value without guessing from
