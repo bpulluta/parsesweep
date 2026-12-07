@@ -179,7 +179,8 @@ query variants of a configured page (its pagination), which belong to that page.
 Crawled links are downloaded regardless of the search-result quality bar and graded by
 document review. Selection filters and budgets still apply, and each target keeps at
 most `selection.max_per_target` eligible crawled links per discovery stage, in selection
-order, separately from its search results. Links from shared `sources` pages belong to
+order, separately from its search results. When a target resumes, links an earlier run
+already settled keep their places in that count. Links from shared `sources` pages belong to
 no target and are bounded only by `runtime.max_files`. Links crawled from
 shared `sources` cannot be graded against a target-templated `document_description`
 (or `coverage`) and are held, not curated, with that reason.

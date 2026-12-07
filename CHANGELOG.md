@@ -31,7 +31,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Each target now keeps at most `max_per_target` eligible crawled links per discovery
   stage, in selection order, as a separate pool from its search results. Pagination of a
   configured page and links crawled from shared `discovery.sources` pages (no target) are
-  not capped, and capped links do not consume `runtime.max_files`.
+  not capped, and capped links do not consume `runtime.max_files`. A resumed target's
+  earlier crawled links keep their slots, so a rerun admits no extra links, and a long
+  capped listing is crawled in a few passes rather than one page refetch per link.
 - Impact: domains that combine search with `crawl.max_depth > 0` now download and grade
   up to `max_per_target` crawled links per target (more downloads and review calls).
   Domains that crawl link-rich pages download fewer links than before. Review cache keys

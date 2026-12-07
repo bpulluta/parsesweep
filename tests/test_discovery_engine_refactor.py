@@ -10,7 +10,7 @@ import pytest
 import psweep.discovery.engine as engine_mod
 from psweep.discovery import DiscoveryEngine, DiscoveryRequest
 from psweep.discovery.connectors.base import CrawlResult, DiggerArtifact
-from psweep.discovery.constants import ROUTE_REASON_CRAWLED
+from psweep.discovery.constants import ROUTE_REASON_CRAWLED, ROUTE_REASON_PRIOR_OUTCOME
 from psweep.discovery.models import CandidateScore, DiscoveryCandidate
 
 # ---------------------------------------------------------------------------
@@ -235,6 +235,41 @@ def test_crawl_cap_counts_only_crawled_links_per_target():
     assert notes == ["Crawl cap (selection.max_per_target=1) skipped 1 crawled link(s)."]
     # Capped links must not consume the crawl's raw-link budget either.
     assert DiscoveryEngine()._count_ineligible(request=request, candidates=candidates[1:]) == 1
+
+
+def test_prior_outcomes_found_again_by_the_crawl_hold_their_cap_slots(monkeypatch):
+    """A resumed target's earlier crawled links keep their slots; no extra link is admitted."""
+    hub = "https://a.gov/hub"
+    links = [f"https://a.gov/{n}.pdf" for n in range(4)]
+    fake = _FakeConnector(
+        [DiggerArtifact(url=u, source="http_digger", metadata={"source_url": hub}) for u in links]
+    )
+    monkeypatch.setattr(engine_mod, "resolve_digger_connector", lambda _p: fake)
+
+    def prior(url):
+        return _candidate(
+            url, source="serpapi_google", reasons=[ROUTE_REASON_PRIOR_OUTCOME], target_id="a"
+        )
+
+    request = _base_request(max_depth=1, selection_primary_per_target=1)
+    engine = DiscoveryEngine()
+    routed, *_ = engine._crawl_candidates(
+        request=request,
+        candidates=[
+            _candidate(hub, source="serpapi", target_id="a"),
+            prior(links[0]),
+            prior(links[2]),
+        ],
+    )
+    assert [c.url for c in routed] == [hub, *links]
+    assert [c.reasons for c in routed[1:]] == [
+        [ROUTE_REASON_CRAWLED, ROUTE_REASON_PRIOR_OUTCOME],
+        [ROUTE_REASON_CRAWLED],
+        [ROUTE_REASON_CRAWLED, ROUTE_REASON_PRIOR_OUTCOME],
+        [ROUTE_REASON_CRAWLED],
+    ]
+    kept, _notes = engine._cap_crawled_links(request=request, candidates=routed)
+    assert [c.url for c in kept] == [hub, links[0], links[2]]
 
 
 # ---------------------------------------------------------------------------

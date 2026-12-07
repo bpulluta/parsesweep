@@ -1144,6 +1144,31 @@ def test_policy_denial_stays_a_selection_skip(monkeypatch, tmp_path):
     assert "non-public" in records["a.pdf"]["reason"]
 
 
+def test_capped_target_listing_is_crawled_in_few_passes(monkeypatch, tmp_path):
+    """Capped links widen the raw-link budget geometrically, not one pass per link."""
+    _fake_search(monkeypatch, {"organic_results": []})
+    children = [f"https://agency.gov/docs/p{n}.pdf" for n in range(40)]
+    listing, fetched = _listing(monkeypatch, children)
+    request = _request(
+        tmp_path,
+        targets=[{"label": "target", "urls": [listing]}],
+        max_depth=1,
+        max_files=2,
+        selection_primary_per_target=1,
+    )
+    result = DiscoveryEngine().run(request)
+    assert fetched.count(listing) <= 7  # 6 crawl passes (2..64 links) plus the download
+    downloads = json.loads(result.manifest_path.read_text())["downloads"]
+    assert sorted(Path(r["url"]).name for r in downloads if r["status"] == "downloaded") == [
+        "p0.pdf",
+        "permits",
+    ]
+    (entry,) = json.loads((tmp_path / DOMAIN_DIR / "checkpoint.json").read_text())[
+        "entries"
+    ].values()
+    assert "incomplete" not in entry
+
+
 def test_excluded_link_prefix_cannot_starve_a_later_wanted_link(monkeypatch, tmp_path):
     """Links excluded only after crawling must not consume the raw-link budget forever."""
     unwanted = [f"https://agency.gov/docs/guideline-{n}.pdf" for n in range(6)]
