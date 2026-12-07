@@ -383,6 +383,17 @@ from 4.2.9 to 4.3.3. The weekly dependency audit reported 30 advisories against
 package changes, and no cache or output is invalidated.</p></li>
 </ul>
 </section>
+<section id="changed-ci-actions-on-node-24">
+<h3>Changed (CI actions on Node 24)<a class="headerlink" href="#changed-ci-actions-on-node-24" title="Link to this heading">¶</a></h3>
+<ul class="simple">
+<li><p>The workflows now pin <code class="docutils literal notranslate"><span class="pre">actions/checkout</span></code> v7.0.1, <code class="docutils literal notranslate"><span class="pre">actions/upload-artifact</span></code> v7.0.2,
+<code class="docutils literal notranslate"><span class="pre">actions/download-artifact</span></code> v8.0.2, <code class="docutils literal notranslate"><span class="pre">prefix-dev/setup-pixi</span></code> v0.11.3 and
+<code class="docutils literal notranslate"><span class="pre">peter-evans/create-pull-request</span></code> v8.1.1. Every pin is a commit SHA and replaces
+the Node 20 releases. An artifact download whose hash does not match now fails
+the job instead of only warning. Runtime behaviour, caches and outputs are
+unchanged.</p></li>
+</ul>
+</section>
 <section id="added-field-level-citations-in-roster-output">
 <h3>Added (field-level citations in roster output)<a class="headerlink" href="#added-field-level-citations-in-roster-output" title="Link to this heading">¶</a></h3>
 <ul class="simple">
@@ -1471,6 +1482,7 @@ CLI, YAML config, and JSON-schema-driven extraction.</p>
 <li><a class="reference internal" href="#">Changelog</a><ul>
 <li><a class="reference internal" href="#unreleased">Unreleased</a><ul>
 <li><a class="reference internal" href="#security-filelock-advisories">Security (filelock advisories)</a></li>
+<li><a class="reference internal" href="#changed-ci-actions-on-node-24">Changed (CI actions on Node 24)</a></li>
 <li><a class="reference internal" href="#added-field-level-citations-in-roster-output">Added (field-level citations in roster output)</a></li>
 <li><a class="reference internal" href="#fixed-crawled-links-in-search-driven-discovery">Fixed (crawled links in search-driven discovery)</a></li>
 <li><a class="reference internal" href="#added-roster-target-aliases">Added (roster target aliases)</a></li>
