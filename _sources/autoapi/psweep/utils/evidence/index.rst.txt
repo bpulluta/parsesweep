@@ -36,6 +36,8 @@ Module Contents
 
    Match on normalized word boundaries; ellipsis fragments must occur in order.
 
+   A quote may skip margin line or page numbers (lines holding only an integer) between
+   words; a number line next to a numeral is never skipped.
    With ``elide=False`` an ellipsis is literal punctuation (e.g. table-of-contents
    dot leaders), so the whole quote must occur contiguously.
 

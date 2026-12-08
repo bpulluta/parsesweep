@@ -411,9 +411,8 @@ pixi<span class="w"> </span>run<span class="w"> </span>psweep<span class="w"> </
 <span class="w">  </span><span class="nt">queries</span><span class="p">:</span>
 <span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="s">'"{name}"</span><span class="nv"> </span><span class="s">{state}</span><span class="nv"> </span><span class="s">installation</span><span class="nv"> </span><span class="s">manual</span><span class="nv"> </span><span class="s">filetype:pdf'</span>
 <span class="w">  </span><span class="nt">partition_by</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">state</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">name</span><span class="p p-Indicator">]</span><span class="w">         </span><span class="c1"># curated/by_state/&lt;s&gt;/by_name/&lt;n&gt;/</span>
-<span class="w">  </span><span class="nt">search</span><span class="p">:</span>
-<span class="w">    </span><span class="nt">params</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">udm</span><span class="p">:</span><span class="w"> </span><span class="nv">web</span><span class="p p-Indicator">}</span><span class="w">                </span><span class="c1"># Google "Web" tab: honours quotes and filetype:</span>
-<span class="w">    </span><span class="c1"># fallback_queries: ['"{name}" {state} manufacturer manual']  # only for targets still short; needs document_description</span>
+<span class="w">  </span><span class="c1"># search:</span>
+<span class="w">  </span><span class="c1">#   fallback_queries: ['"{name}" {state} manufacturer manual']  # only for targets still short; needs document_description</span>
 <span class="w">  </span><span class="nt">selection</span><span class="p">:</span>
 <span class="w">    </span><span class="nt">max_per_target</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">4</span><span class="w">                 </span><span class="c1"># downloads graded per target (&gt;= keep_top); one cheap review call each</span>
 <span class="w">  </span><span class="nt">document_review</span><span class="p">:</span><span class="w">                    </span><span class="c1"># cheap grading keeps irrelevant downloads out of paid extraction</span>
@@ -675,10 +674,12 @@ both row locations. <code class="docutils literal notranslate"><span class="pre"
 </tbody>
 </table>
 </div>
-<p>For Google, <code class="docutils literal notranslate"><span class="pre">params:</span> <span class="pre">{udm:</span> <span class="pre">web}</span></code> (the “Web” tab) is recommended: without it
-Google often ignores quoted names and <code class="docutils literal notranslate"><span class="pre">site:</span></code>. <code class="docutils literal notranslate"><span class="pre">site:</span></code>/<code class="docutils literal notranslate"><span class="pre">filetype:</span></code> are hints,
-not guarantees. Tracking parameters (<code class="docutils literal notranslate"><span class="pre">utm_*</span></code>, <code class="docutils literal notranslate"><span class="pre">gclid</span></code>, <code class="docutils literal notranslate"><span class="pre">srsltid</span></code>, …) are
-dropped from candidate URLs.</p>
+<p>Leave Google’s <code class="docutils literal notranslate"><span class="pre">udm</span></code> result filter unset: with it (<code class="docutils literal notranslate"><span class="pre">web</span></code> or <code class="docutils literal notranslate"><span class="pre">14</span></code>) SerpApi returns
+most organic links as opaque <code class="docutils literal notranslate"><span class="pre">www.google.com/goto</span></code> redirects, whose real site URL
+filters, ranking and deduplication cannot see before download; some resolve only
+to a Google verification page. Discovery Notes count result links on the search
+engine’s own host. <code class="docutils literal notranslate"><span class="pre">site:</span></code>/<code class="docutils literal notranslate"><span class="pre">filetype:</span></code> are hints, not guarantees. Tracking
+parameters (<code class="docutils literal notranslate"><span class="pre">utm_*</span></code>, <code class="docutils literal notranslate"><span class="pre">gclid</span></code>, <code class="docutils literal notranslate"><span class="pre">srsltid</span></code>, …) are dropped from candidate URLs.</p>
 </section>
 <section id="crawl">
 <h3><code class="docutils literal notranslate"><span class="pre">crawl</span></code><a class="headerlink" href="#crawl" title="Link to this heading">¶</a></h3>
@@ -739,8 +740,9 @@ fetched once to look for links; crawled links are ordinary candidates, except
 query variants of a configured page (its pagination), which belong to that page.
 Crawled links are downloaded regardless of the search-result quality bar and graded by
 document review. Selection filters and budgets still apply, and each target keeps at
-most <code class="docutils literal notranslate"><span class="pre">selection.max_per_target</span></code> eligible crawled links per discovery stage, in selection
-order, separately from its search results. When a target resumes, links an earlier run
+most <code class="docutils literal notranslate"><span class="pre">selection.max_per_target</span></code> eligible crawled links per discovery stage, the best
+ranked by <code class="docutils literal notranslate"><span class="pre">link_prioritization</span></code> (page order with <code class="docutils literal notranslate"><span class="pre">mode:</span> <span class="pre">off</span></code>), separately from its
+search results. When a target resumes, links an earlier run
 already settled keep their places in that count. Links from shared <code class="docutils literal notranslate"><span class="pre">sources</span></code> pages belong to
 no target and are bounded only by <code class="docutils literal notranslate"><span class="pre">runtime.max_files</span></code>. Links crawled from
 shared <code class="docutils literal notranslate"><span class="pre">sources</span></code> cannot be graded against a target-templated <code class="docutils literal notranslate"><span class="pre">document_description</span></code>
@@ -869,7 +871,7 @@ target’s caps.</p>
 <tbody>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">mode</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">heuristic</span></code></p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">heuristic</span></code> ranks candidates before download; <code class="docutils literal notranslate"><span class="pre">off</span></code> disables ranking.</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">heuristic</span></code> ranks search results before download and picks which crawled links fill <code class="docutils literal notranslate"><span class="pre">max_per_target</span></code>; <code class="docutils literal notranslate"><span class="pre">off</span></code> disables ranking (crawled links keep page order).</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">top_k</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">0</span></code> (no cap)</p></td>
@@ -1047,6 +1049,10 @@ Grades are cached by content and grading inputs in
 their transcript: a run’s copy inherits the curated copy’s transcript (matched
 by SHA-256) before review. A recording not yet transcribed (first run) is kept
 without review and transcribed at extraction.</p>
+<p>A reply that is not a valid grade is asked once more (with <code class="docutils literal notranslate"><span class="pre">escalate_model</span></code>,
+the stronger model decides instead): a JSON object that breaks the response
+schema is sent back with its named violations (<code class="docutils literal notranslate"><span class="pre">evidence.identity_quote:</span> <span class="pre">must</span> <span class="pre">be</span> <span class="pre">string</span> <span class="pre">or</span> <span class="pre">null</span></code>) for the corrected object; an unparseable reply is simply asked
+again. A second invalid reply fails with those violations in the error.</p>
 <p>A grade whose quotes are not found contiguously in one excerpt segment is
 repaired once, then settled. The repair is ONE same-model request that repeats
 the rejected quote and the failing evidence paths and restates the copy rule; it
@@ -1059,7 +1065,8 @@ entry in <code class="docutils literal notranslate"><span class="pre">discovered
 bytes and grading inputs are never billed again and the partition completes
 (worst case 2 calls per unique document per grading-input version). Changing a
 grading input (model, description, prompt, keywords, <code class="docutils literal notranslate"><span class="pre">max_chars</span></code>) changes the
-key and retries it; provider, transport and attempt-budget failures stay
+key and retries it, and an entry stored under earlier quote-matching rules is
+retried once; provider, transport and attempt-budget failures stay
 retryable. <code class="docutils literal notranslate"><span class="pre">human_decision</span></code> <code class="docutils literal notranslate"><span class="pre">keep</span></code>/<code class="docutils literal notranslate"><span class="pre">reject</span></code> resolves a held document.</p>
 <p>The record’s <code class="docutils literal notranslate"><span class="pre">review_initial_error</span></code> reads <code class="docutils literal notranslate"><span class="pre">invalid</span> <span class="pre">document</span> <span class="pre">grade</span> <span class="pre">evidence:</span> <span class="pre">ungrounded</span> <span class="pre">&lt;path&gt;</span></code> (<code class="docutils literal notranslate"><span class="pre">contract</span></code> for a malformed grade). <code class="docutils literal notranslate"><span class="pre">review_initial_failure</span></code>
 (<code class="docutils literal notranslate"><span class="pre">review_escalation_failure</span></code> for the escalation route) holds the kind, failing
@@ -1133,6 +1140,9 @@ and precision, and quoted configured coverage labels. Accepted grades3–4 requi
 identity/content and scope/claim evidence that occurs in an actual sampled segment.
 Quotes cannot bridge disconnected sample windows or borrow target metadata.
 Matching ignores case, punctuation and spacing on whole words, as in extraction,
+and a quote may skip margin line or page numbers (lines holding only an integer
+between words, as in pre-filed testimony, hearing transcripts and bills;
+a number line next to a numeral is never skipped),
 but review quotes must be contiguous: an ellipsis is literal punctuation (such as
 a table-of-contents dot leader), never an elision.
 Invalid/fabricated evidence follows the existing failed-review/escalation path;

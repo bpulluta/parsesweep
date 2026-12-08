@@ -374,6 +374,39 @@
 and this project adheres to <a class="reference external" href="https://semver.org/spec/v2.0.0.html">Semantic Versioning</a>.</p>
 <section id="unreleased">
 <h2><a class="reference external" href="https://github.com/bpulluta/parsesweep/compare/v2.0.1...HEAD">Unreleased</a><a class="headerlink" href="#unreleased" title="Link to this heading">¶</a></h2>
+<section id="fixed-search-redirects-crawl-cap-ranking-malformed-review-grades-line-numbered-quotes">
+<h3>Fixed (search redirects, crawl cap ranking, malformed review grades, line-numbered quotes)<a class="headerlink" href="#fixed-search-redirects-crawl-cap-ranking-malformed-review-grades-line-numbered-quotes" title="Link to this heading">¶</a></h3>
+<ul class="simple">
+<li><p>The docs and starter template no longer recommend Google’s <code class="docutils literal notranslate"><span class="pre">udm</span></code> filter. With it,
+SerpApi returned most organic links as opaque <code class="docutils literal notranslate"><span class="pre">www.google.com/goto</span></code> redirects
+(2,818 of 3,777 cached results since November; a three-query control returned 8 of
+10 with <code class="docutils literal notranslate"><span class="pre">udm=web</span></code> or <code class="docutils literal notranslate"><span class="pre">udm=14</span></code> and 0 without), so URL filters, ranking and
+deduplication saw only the redirect and some downloads were Google verification
+pages. Discovery Notes now count result links on the search engine’s own host.
+Removing <code class="docutils literal notranslate"><span class="pre">udm</span></code> from a domain’s <code class="docutils literal notranslate"><span class="pre">search.params</span></code> changes its search cache key and
+discovery fingerprint: the next run searches again (SerpApi calls) and grades any
+new documents.</p></li>
+<li><p>Each target’s <code class="docutils literal notranslate"><span class="pre">selection.max_per_target</span></code> crawled links are now the best ranked by
+<code class="docutils literal notranslate"><span class="pre">link_prioritization</span></code> rather than the first in page order, so a listing page that
+links forms before filings no longer fills the cap with forms. <code class="docutils literal notranslate"><span class="pre">mode:</span> <span class="pre">off</span></code> keeps
+page order. Links an earlier run settled keep their slots; only new crawls choose
+differently and may download and grade other documents.</p></li>
+<li><p>A JSON review grade that breaks the response schema is retried once with its named
+violations instead of the same request, and a second failure reports them. No
+prompt, response schema or review cache key changes; existing grades are reused.</p></li>
+<li><p>Quote grounding (discovery review, extraction and validation share one matcher)
+now lets a verbatim quote skip margin line and page numbers, meaning lines that hold
+only an integer of up to four digits, as in pre-filed testimony, hearing
+transcripts and bills, when the nearest word on each side is not a numeral, so a
+wrapped number (<code class="docutils literal notranslate"><span class="pre">5</span> <span class="pre">-</span></code> / <code class="docutils literal notranslate"><span class="pre">10</span></code> / <code class="docutils literal notranslate"><span class="pre">MW</span></code>) or table value is never cut. Before, such
+quotes were rejected: a wind docket run held two testimony PDFs as
+<code class="docutils literal notranslate"><span class="pre">review_unverifiable</span></code>, and extraction would null the value.
+Grades and review cache keys are unchanged. <code class="docutils literal notranslate"><span class="pre">review_unverifiable</span></code> entries stored
+before this change are graded again once (at most 2 calls per held document).
+Existing extraction records are not invalidated; re-extract a document to recover
+a value nulled this way.</p></li>
+</ul>
+</section>
 <section id="security-filelock-advisories">
 <h3>Security (filelock advisories)<a class="headerlink" href="#security-filelock-advisories" title="Link to this heading">¶</a></h3>
 <ul class="simple">
@@ -1481,6 +1514,7 @@ CLI, YAML config, and JSON-schema-driven extraction.</p>
             <ul>
 <li><a class="reference internal" href="#">Changelog</a><ul>
 <li><a class="reference internal" href="#unreleased">Unreleased</a><ul>
+<li><a class="reference internal" href="#fixed-search-redirects-crawl-cap-ranking-malformed-review-grades-line-numbered-quotes">Fixed (search redirects, crawl cap ranking, malformed review grades, line-numbered quotes)</a></li>
 <li><a class="reference internal" href="#security-filelock-advisories">Security (filelock advisories)</a></li>
 <li><a class="reference internal" href="#changed-ci-actions-on-node-24">Changed (CI actions on Node 24)</a></li>
 <li><a class="reference internal" href="#added-field-level-citations-in-roster-output">Added (field-level citations in roster output)</a></li>

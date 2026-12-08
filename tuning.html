@@ -429,7 +429,8 @@ drops keyword failures before paid review), or add paid LLM curation with
 <section id="too-few-documents">
 <h3>Too few documents<a class="headerlink" href="#too-few-documents" title="Link to this heading">¶</a></h3>
 <ul class="simple">
-<li><p>Broaden or add <code class="docutils literal notranslate"><span class="pre">queries</span></code>; for Google add <code class="docutils literal notranslate"><span class="pre">search.params:</span> <span class="pre">{udm:</span> <span class="pre">web}</span></code>.</p></li>
+<li><p>Broaden or add <code class="docutils literal notranslate"><span class="pre">queries</span></code>. If Discovery Notes count links on the search
+engine’s own host, remove the <code class="docutils literal notranslate"><span class="pre">search.params</span></code> filter causing them (Google’s <code class="docutils literal notranslate"><span class="pre">udm</span></code>).</p></li>
 <li><p>Queries that rarely find qualifying documents belong in
 <code class="docutils literal notranslate"><span class="pre">search.fallback_queries</span></code>, which runs only for targets still below <code class="docutils literal notranslate"><span class="pre">keep_top</span></code>.</p></li>
 <li><p>Raise <code class="docutils literal notranslate"><span class="pre">search.max_results</span></code> (candidates per query) and
