@@ -7,6 +7,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed (crawl chrome and fragment links, malformed links, targeting hold reasons)
+- Crawled links are compared without an in-page `#anchor`, so `page#main-content`,
+  `page#comments` and other anchor variants are one link, and links back to the
+  page itself are dropped; hash routes of single-page apps (`#/…`, `#!…`) still name
+  separate pages. Whole-text site navigation and legal chrome ("Terms of
+  Use", "Privacy Statement", "Do Not Sell My Personal Information", "Copyright ©
+  2026 …", "Skip to main content") is no longer kept as a web-page artifact; the
+  filter only stopped such pages being followed, and its anchored pattern never
+  matched texts such as "Skip to main content". Links to document files are kept
+  whatever their text, `include_link_text_patterns` still decides alone, and "Order"
+  and "FAQ" are no longer treated as navigation. Replayed over 1,040 recorded crawled
+  candidates from all domains, 77 links drop (50 self-links, 18 fragment duplicates,
+  9 chrome pages, all graded 0.0; 15 had cost a review call) and no curated document
+  is lost.
+- One malformed link on a crawled page (such as `https://[ccpa-preferences]`) no
+  longer costs the page's other links: the HTTP crawler recorded the whole page as
+  failed and never retried it.
+- A document held by automatic targeting now says why: the
+  `targeting_no_usable_scope` message ends with the reason and the
+  incomplete-targeting log warning includes it, such as `no page names the target` or
+  `2 pages name the target; pages.auto_locate.max_selected_pages is 1`. A document
+  whose identity pages alone exceed `max_selected_pages` is held before the paid
+  locator call, not after it.
+- No prompt, review cache key or locator version changes: existing grades, page
+  selections and records are reused. New crawls of a page no longer yield its chrome,
+  fragment and self-links; earlier downloads are left in place.
+
 ### Fixed (search redirects, crawl cap ranking, malformed review grades, line-numbered quotes)
 - The docs and starter template no longer recommend Google's `udm` filter. With it,
   SerpApi returned most organic links as opaque `www.google.com/goto` redirects

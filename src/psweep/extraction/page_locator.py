@@ -23,7 +23,7 @@ Results are cached in a ``.pages/<stem>.json`` sidecar, verified against
 source SHA-256 and resolved model/effective settings. Cached selections are
 checked against the page count and budget without parsing. ``locate`` returns
 ``None`` when no selection is established; ``incomplete`` tells the caller
-whether that was a failure or a valid absence.
+whether that was a failure (and why) or a valid absence.
 """
 
 from __future__ import annotations
@@ -186,7 +186,8 @@ class _BaseLocator:
             k.lower() for k in (self._derive_keywords() if keywords is None else keywords)
         ]
         self._client: Any = None
-        self.incomplete = False
+        # Why the last ``locate`` could not establish a complete selection; None when it did.
+        self.incomplete: str | None = None
         self._source_context = source_context
         self._subjects = normalize_subjects(subjects)
 
@@ -227,7 +228,7 @@ class _BaseLocator:
         """Bind untrusted hints and the configured identity subject, not a parsed display label."""
         self._source_context = context
         self._subjects = normalize_subjects(subjects)
-        self.incomplete = False
+        self.incomplete = None
 
     def _scope_prompt(self, prompt: str) -> str:
         return prepend_source_context(prompt, self._source_context)
@@ -581,7 +582,7 @@ class PageLocator(_BaseLocator):
             except RequestNotAdmittedError:
                 ranges = None
             if ranges is None:
-                self.incomplete = True
+                self.incomplete = "a reference request returned no valid page ranges"
                 break
             added = []
             for start, end in ranges:
@@ -655,7 +656,7 @@ class PageLocator(_BaseLocator):
 
     def locate(self, source: CapturedSource) -> PageSelection | None:
         """Return a scope from captured pages, retaining original cache locations."""
-        self.incomplete = False
+        self.incomplete = None
         pdf_path = source.path
 
         if pdf_path.suffix.lower() != ".pdf":
@@ -673,33 +674,35 @@ class PageLocator(_BaseLocator):
         )
         # Unreadable native text is unknown, not a harmless small document.
         if not any(page.strip() for page in pages):
-            self.incomplete = True
+            self.incomplete = "no page has readable text"
             return None
         if sum(map(len, pages)) <= self.trigger_chars:
             return None
 
         subject = [index + 1 for index in self._mandatory_indices(pages)]
         if self._subject_hints and not subject:
-            logger.debug("Page targeting: subject not anchored for %s", pdf_path.name)
-            self.incomplete = True
+            self.incomplete = "no page names the target"
+            return None
+        # Identity pages cannot be crowded out by a keyword-dense unrelated
+        # answer. If they cannot fit, hold rather than certify an excerpt with
+        # missing subject context; no locator request can change that.
+        if len(subject) > self._max_pages:
+            self.incomplete = (
+                f"{len(subject)} pages name the target; "
+                f"pages.auto_locate.max_selected_pages is {self._max_pages}"
+            )
             return None
         candidates = self._candidate_pages(pages)
         if not candidates:
-            logger.debug("Page targeting: no candidate pages for %s", pdf_path.name)
-            self.incomplete = True
+            self.incomplete = "no page matches the section keywords"
             return None
 
         primary = self._confirm_with_llm(pages, candidates)
-        self.incomplete = primary is None
+        if primary is None:
+            self.incomplete = "the locator model returned no valid page selection"
         if not primary:
             return None
 
-        # Identity pages cannot be crowded out by a keyword-dense unrelated
-        # answer. If they cannot fit, hold rather than certify an excerpt with
-        # missing subject context.
-        if len(subject) > self._max_pages:
-            self.incomplete = True
-            return None
         priority = [*subject, *(number for number in primary if number not in subject)]
         chosen, omitted = self._follow_references(
             pages, priority[: self._max_pages], set(priority[self._max_pages :])

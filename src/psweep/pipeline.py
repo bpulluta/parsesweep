@@ -948,8 +948,8 @@ def _prepared_input(doc_path, plan, page_ranges, section_text, source=None):
     protected = _plan_targeted(plan, doc_path)
     scoped = bool(page_ranges) or section_text is not None
     name = doc_path.name
-    if protected and not scoped and doc_path in plan.get("targeting_incomplete", ()):
-        message = f"Automatic targeting did not produce a usable scope for {name}"
+    if protected and not scoped and (reason := plan.get("targeting_incomplete", {}).get(doc_path)):
+        message = f"Automatic targeting did not produce a usable scope for {name}: {reason}"
         raise TargetingSafetyError(message, code=NO_USABLE_SCOPE, document=name)
     text, effective, parser_scope = _document_text(
         doc_path,
@@ -1263,7 +1263,7 @@ def _extract_one_document(
 def _target_extraction_inputs(plan: dict):
     """Build lazy document targeting with worker-local clients and mutable hints."""
     inputs, llm = plan["inputs"], plan["llm"]
-    plan["targeting_incomplete"] = set()
+    plan["targeting_incomplete"] = {}
     plan["targeting_omitted"] = {}
     ranges, sections, locator_clients = dict(plan["ranges"]), {}, []
     targeting = inputs.get("page_targeting") or {}
@@ -1331,9 +1331,10 @@ def _target_extraction_inputs(plan: dict):
             elif selection is not None:
                 sections[doc] = selection
             if locator.incomplete:
-                plan["targeting_incomplete"].add(doc)
+                plan["targeting_incomplete"][doc] = locator.incomplete
                 logger.warning(
-                    "Targeting incomplete; %s (record will not be reused)",
+                    "Targeting incomplete (%s); %s (record will not be reused)",
+                    locator.incomplete,
                     "no usable selection, document held"
                     if selection is None
                     else "using a partial selection",
@@ -1456,7 +1457,7 @@ def _complete_extraction(plan, results, extractor, locator_clients, run_id, star
         }
         for doc in pending
         if plan["outputs"][doc].is_file()
-        and doc not in plan.get("targeting_incomplete", set())
+        and doc not in plan.get("targeting_incomplete", ())
         and str(plan["outputs"][doc]) in successful_by_path
     }
     manifest["withdrawn"] = [str(path) for path in plan["withdrawn"]]

@@ -404,6 +404,111 @@ def test_depth_two_follows_pages_but_skips_navigation_links():
     assert {a.metadata["source_url"] for a in artifacts} == {HUB}
 
 
+def _crawl_links(links, **overrides):
+    fetched = []
+
+    def fetch_links(url):
+        fetched.append(url)
+        return links if url == HUB else []
+
+    options = {"sources": [HUB], "max_depth": 2, "max_pages": 10} | overrides
+    result = crawl(DiggerInput(**options), fetch_links, "test")
+    return [a.url for a in result.artifacts], fetched
+
+
+def test_fragment_variants_are_one_link_and_self_links_are_ignored():
+    urls, fetched = _crawl_links(
+        [
+            {"url": f"{HUB}#main-content", "text": "Main content"},
+            {"url": f"{HUB}#comments", "text": "Comments"},
+            {"url": "https://county.gov/rules.html#part-2", "text": "Part 2"},
+            {"url": "https://county.gov/rules.html", "text": "Rules"},
+            {"url": "https://county.gov/docs/a.pdf#page=3", "text": "Ordinance A"},
+        ]
+    )
+    assert urls == ["https://county.gov/rules.html", "https://county.gov/docs/a.pdf"]
+    assert fetched == [HUB]
+
+
+def test_hash_routes_are_pages_not_anchors():
+    app = "https://psc.example.gov/#!/"
+    routes = {
+        app: [
+            {"url": "https://psc.example.gov/#!/filings", "text": "Rate filings"},
+            {"url": "https://psc.example.gov/#/orders", "text": "Orders"},
+            {"url": app, "text": "Home"},
+            {"url": "https://psc.example.gov/#!", "text": "Open"},
+            {"url": "https://psc.example.gov/#top", "text": "Top"},
+        ],
+        "https://psc.example.gov/#!/filings": [
+            {"url": "https://psc.example.gov/files/tariff.pdf", "text": "Tariff"}
+        ],
+    }
+    fetched = []
+
+    def fetch_links(url):
+        fetched.append(url)
+        return routes.get(url, [])
+
+    result = crawl(DiggerInput(sources=[app], max_depth=2, max_pages=10), fetch_links, "test")
+    assert fetched == [
+        app,
+        "https://psc.example.gov/#!/filings",
+        "https://psc.example.gov/#/orders",
+    ]
+    assert [a.url for a in result.artifacts] == ["https://psc.example.gov/files/tariff.pdf"]
+
+
+def test_malformed_link_is_skipped_without_losing_the_page():
+    malformed = "https://[ccpa-preferences]"
+    html = f'<a href="{malformed}">Cookie settings</a><a href="/docs/fees.pdf">Fee schedule</a>'
+    assert HttpDiggerConnector._extract_links(html, HUB) == [
+        {"url": "https://county.gov/docs/fees.pdf", "text": "Fee schedule"}
+    ]
+    # Browser links arrive unresolved, so the shared crawl loop must skip them too.
+    urls, _ = _crawl_links(
+        [
+            {"url": malformed, "text": "Cookie settings"},
+            {"url": "https://county.gov/docs/fees.pdf", "text": "Fee schedule"},
+        ]
+    )
+    assert urls == ["https://county.gov/docs/fees.pdf"]
+
+
+@pytest.mark.parametrize(
+    ("patterns", "expected"),
+    [
+        (
+            None,
+            [
+                "https://county.gov/permits/solar.html",
+                "https://county.gov/docs/order.pdf",
+                "https://county.gov/docs/policy.pdf",
+            ],
+        ),
+        (
+            ["privacy"],
+            ["https://county.gov/notices/privacy.html", "https://county.gov/docs/policy.pdf"],
+        ),
+    ],
+)
+def test_site_chrome_pages_are_not_kept_unless_link_text_patterns_ask(patterns, expected):
+    urls, fetched = _crawl_links(
+        [
+            {"url": "https://county.gov/notices/terms.html", "text": "Terms of Use."},
+            {"url": "https://county.gov/notices/privacy.html", "text": "Privacy Statement"},
+            {"url": "https://county.gov/notices/copyright.html", "text": "Copyright © 2026 County"},
+            {"url": "https://county.gov/contact", "text": "Contact us"},
+            {"url": "https://county.gov/permits/solar.html", "text": "Solar permits"},
+            {"url": "https://county.gov/docs/order.pdf", "text": "Order"},
+            {"url": "https://county.gov/docs/policy.pdf", "text": "Privacy Policy"},
+        ],
+        include_link_text_patterns=patterns,
+    )
+    assert urls == expected
+    assert "https://county.gov/contact" not in fetched
+
+
 def test_shared_links_are_attributed_to_every_source_with_one_fetch():
     codes = "https://county.gov/codes"
     _urls, fetched, _, artifacts = _crawl(sources=[HUB, codes])

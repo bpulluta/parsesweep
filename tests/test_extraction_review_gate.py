@@ -1002,8 +1002,11 @@ def _targeting(inputs, **extra):
     }
 
 
-def _sections(monkeypatch, *, by_name=None, default=None, incomplete=False, calls=None):
-    """Script SectionLocator: ``by_name`` maps file name -> (section, incomplete)."""
+_HELD = "no section names the target"
+
+
+def _sections(monkeypatch, *, by_name=None, default=None, incomplete=None, calls=None):
+    """Script SectionLocator: ``by_name`` maps file name -> (section, incomplete reason)."""
 
     def locate(self, doc):
         if calls is not None:
@@ -1024,11 +1027,12 @@ def test_incomplete_targeting_with_no_scope_is_held_before_the_primary_call(
 ):
     inputs, provider = reviewed_inputs
     _targeting(inputs)
-    _sections(monkeypatch, incomplete=True)
+    _sections(monkeypatch, incomplete=_HELD)
     outcome = _execute_extraction(_prepare_extraction(inputs))
     assert (outcome.status, outcome.exit_code) == ("failed", 1)
     assert _codes(outcome) == ["targeting_no_usable_scope"]
     assert outcome.errors[0]["errors"][0]["category"] == "targeting"
+    assert outcome.errors[0]["error"].endswith(f"doc.txt: {_HELD}")
     provider.assert_not_called()
     assert not (Path(inputs["output"]) / "doc.json").exists()
 
@@ -1131,7 +1135,7 @@ def test_incomplete_but_bounded_selection_runs_and_is_never_reused(
         (root / "doc.pdf").write_bytes(b"fixture")
 
         def locate(self, _doc):
-            self.incomplete = True
+            self.incomplete = "a reference request returned no valid page ranges"
             return PageSelection(((2, 3),), ((9, 9),))
 
         monkeypatch.setattr("psweep.extraction.page_locator.PageLocator.locate", locate)
@@ -1149,7 +1153,7 @@ def test_incomplete_but_bounded_selection_runs_and_is_never_reused(
         )
         record_path = Path(inputs["output"]) / "doc.json"
     else:
-        _sections(monkeypatch, default="selected section", incomplete=True)
+        _sections(monkeypatch, default="selected section", incomplete=_HELD)
         record_path = Path(inputs["output"]) / "doc.json"
     assert _execute_extraction(_prepare_extraction(inputs)).exit_code == 0
     coverage = json.loads(record_path.read_text(encoding="utf-8"))["processing_metrics"]["coverage"]
@@ -1198,7 +1202,7 @@ def test_locator_exception_is_a_document_failure_not_a_batch_abort(reviewed_inpu
     _targeting(inputs, trigger_chars=1000)
 
     def locate(self, doc):
-        self.incomplete = False
+        self.incomplete = None
         if doc.name == "bad.txt":
             raise RuntimeError("locator exploded")
 
@@ -1216,7 +1220,7 @@ def test_manual_blank_row_bypasses_section_locator_for_non_pdf(reviewed_inputs, 
     inputs["pages_csv"] = str(pages)
     _targeting(inputs, trigger_chars=1)
     calls = []
-    _sections(monkeypatch, incomplete=True, calls=calls)
+    _sections(monkeypatch, incomplete=_HELD, calls=calls)
     assert _execute_extraction(_prepare_extraction(inputs)).exit_code == 0
     assert calls == []
     provider.assert_called_once()
@@ -1288,7 +1292,7 @@ def test_fresh_safety_block_preserves_prior_payloads(reviewed_inputs, monkeypatc
     output = _sentinel_output(inputs)
     if cause == "incomplete":
         _targeting(inputs, trigger_chars=1000)
-        _sections(monkeypatch, incomplete=True)
+        _sections(monkeypatch, incomplete=_HELD)
     else:
         inputs["max_context"] = 3
         _targeting(inputs, trigger_chars=1000)
@@ -1323,7 +1327,7 @@ def test_blocked_documents_report_no_fabricated_primary_usage(reviewed_inputs, m
     _targeting(inputs, trigger_chars=1000)
 
     def locate(self, doc):
-        self.incomplete = doc.name == "held.txt"
+        self.incomplete = _HELD if doc.name == "held.txt" else None
         self._client = SimpleNamespace(
             usage={
                 "calls": 2,
@@ -1351,7 +1355,7 @@ def test_safety_block_is_terminal_even_with_successful_siblings(reviewed_inputs,
     output.mkdir()
     (output / "held.json").write_bytes(b"historical held record")
     _targeting(inputs, trigger_chars=1000)
-    _sections(monkeypatch, by_name={"held.txt": (None, True)})
+    _sections(monkeypatch, by_name={"held.txt": (None, _HELD)})
     outcome = _execute_extraction(_prepare_extraction(inputs))
     assert (outcome.successful, outcome.failed, outcome.status) == (1, 1, "failed")
     assert (output / "held.json").read_bytes() == b"historical held record"
@@ -1427,7 +1431,7 @@ def test_incomplete_pdf_targeting_is_held_without_parsing_or_a_primary_call(
     _targeting(inputs, trigger_chars=1)
 
     def locate(self, _doc):
-        self.incomplete = True
+        self.incomplete = "12 pages name the target; pages.auto_locate.max_selected_pages is 10"
 
     monkeypatch.setattr("psweep.extraction.page_locator.PageLocator.locate", locate)
     monkeypatch.setattr(

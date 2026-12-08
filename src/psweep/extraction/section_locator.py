@@ -496,7 +496,7 @@ class SectionLocator(_BaseLocator):
         documents smaller than ``trigger_chars``, and on any failure —
         signalling the caller to fall back to full-document extraction.
         """
-        self.incomplete = False
+        self.incomplete = None
         file_path = source.path
         ext = file_path.suffix.lower()
 
@@ -545,12 +545,11 @@ class SectionLocator(_BaseLocator):
                     return None
                 chunks = split_text_sections(raw_text)
         except Exception as exc:  # noqa: BLE001 - fall back to full extraction
-            logger.debug("Section splitting failed for %s: %s", file_path.name, exc)
-            self.incomplete = True
+            self.incomplete = f"the document could not be split into sections ({exc})"
             return None
 
         if not chunks:
-            self.incomplete = True
+            self.incomplete = "the document has no sections"
             return None
         # HTML markup, scripts and navigation, or DOCX images and styles, can dwarf
         # a short document. The raw-size check above is only a pre-filter.
@@ -562,17 +561,16 @@ class SectionLocator(_BaseLocator):
 
         subject = self._subject_chunks(chunks)
         if self._subject_hints and not any(chunks[index].text.strip() for index in subject):
-            logger.debug("Section targeting: subject not anchored for %s", file_path.name)
-            self.incomplete = True
+            self.incomplete = "no section names the target"
             return None
         candidates = self._candidate_chunks(chunks)
         if not candidates:
-            logger.debug("Section targeting: no candidate sections for %s", file_path.name)
-            self.incomplete = True
+            self.incomplete = "no section matches the section keywords"
             return None
 
         relevant_indices = self._confirm_with_llm(chunks, candidates)
-        self.incomplete = relevant_indices is None
+        if relevant_indices is None:
+            self.incomplete = "the locator model returned no valid section selection"
         if not relevant_indices:
             return None
 
