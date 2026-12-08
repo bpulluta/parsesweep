@@ -428,7 +428,7 @@ class TestSubjectPages:
                 context = replace(context, target_metadata={"zone": "South"})
             assert PageLocator("evidence", source_context=context).locate_cached(captured) is None
 
-    def test_subject_cannot_fit_budget_falls_back(self, tmp_path, monkeypatch):
+    def test_subject_that_cannot_fit_is_held_before_any_locator_call(self, tmp_path, monkeypatch):
         source = tmp_path / "subject.pdf"
         source.write_bytes(b"fixture")
         locator = PageLocator(
@@ -437,14 +437,16 @@ class TestSubjectPages:
             max_selected_pages=1,
             source_context=SourceContext(None, "target", "1", "Alpha", {}),
         )
-        monkeypatch.setattr(locator, "_ensure_client", lambda: _ScriptedClient([(2, 2)]))
+        monkeypatch.setattr(locator, "_ensure_client", lambda: pytest.fail("locator called"))
         monkeypatch.setattr(
             "psweep.extraction.pdf_utils.extract_pages_text",
             lambda _p, **_k: ["Alpha identity", "Alpha evidence"],
         )
         with capture_source(source) as captured:
             assert locator.locate(captured) is None
-        assert locator.incomplete
+        assert locator.incomplete == (
+            "2 pages name the target; pages.auto_locate.max_selected_pages is 1"
+        )
         assert not locator._cache_path(source).exists()
 
     def test_explicit_absence_is_not_failed_targeting(self, tmp_path, monkeypatch):

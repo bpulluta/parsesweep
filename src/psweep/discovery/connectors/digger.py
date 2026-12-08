@@ -8,7 +8,7 @@ from collections import deque
 from html.parser import HTMLParser
 from collections.abc import Callable
 from typing import Any
-from urllib.parse import urljoin, urlparse
+from urllib.parse import urldefrag, urljoin, urlparse
 
 from psweep.discovery.concurrency import bounded_results
 from psweep.discovery.constants import DOCUMENT_EXTENSIONS, DOWNLOADABLE_EXTENSIONS, USER_AGENT
@@ -47,23 +47,34 @@ def _is_js_shell(html_text: str) -> bool:
     return bool(_JS_SHELL_MARKERS.search(html_text[:5000]))
 
 
-# Navigation link texts to skip during crawling (case-insensitive).
-# These waste page budget on non-content pages.
+# Whole link texts of site navigation and legal chrome (case-insensitive). Such
+# pages are neither followed nor kept as documents; they waste page, download
+# and review budget.
 _NAVIGATION_SKIP_PATTERNS = re.compile(
-    r"^(?:home|skip to|my (?:drafts|notes|saved|account)|sign (?:in|up|out)"
-    r"|log ?(?:in|out)|search|contact|help|faq|about|privacy|terms"
-    r"|cookie|feedback|order|cart|checkout|translate|share|print"
-    r"|copyright|accessibility|back to top|menu|close|toggle)$",
+    r"^(?:home|skip to\b.*|(?:scroll )?back to (?:the )?top\b.*|menu|close|toggle"
+    r"|my (?:drafts|notes|saved|account)|sign (?:in|up|out)|log ?(?:in|out)"
+    r"|search|contact(?: us)?|help|about(?: us)?|feedback|cart|checkout"
+    r"|translate|share|print|accessibility(?: statement)?|site ?map|disclaimer"
+    r"|privacy(?: policy| statement| notice)?|notice at collection|do not sell\b.*"
+    r"|terms(?: of (?:service|use))?(?: (?:and|&) conditions)?"
+    r"|cookies?(?: policy| settings| preferences)?"
+    r"|copyright(?: \d{4}\b.*)?|(?:copyright )?(?:©|\(c\)) ?\d{4}\b.*)$",
     re.IGNORECASE,
 )
 
 
 def _is_navigation_link(link_text: str) -> bool:
     """Return True if link text looks like site navigation rather than content."""
-    text = link_text.strip()
+    text = " ".join(link_text.split()).rstrip(".")
     if not text or len(text) > 100:
         return False
     return bool(_NAVIGATION_SKIP_PATTERNS.match(text))
+
+
+def _page_url(url: str) -> str:
+    """Drop an in-page ``#anchor``; keep a hash route (``#/…``, ``#!…``), which names a page."""
+    base, fragment = urldefrag(url)
+    return url if fragment.startswith(("/", "!")) and fragment.strip("/!") else base
 
 
 def _acquisition_options(
@@ -164,9 +175,13 @@ def crawl(
 
     Sources are pages at depth 0 (any non-document URL, including ``.html``);
     a page is fetched only while its depth is below ``max_depth``. Document
-    links become artifacts attributed to their source URL. When link-text
-    patterns are set, only matching pages are followed, and each is also an
-    artifact (e.g. "Next" pagination of a listing). Deduplication is per source, so
+    links become artifacts attributed to their source URL. Links are compared
+    without their ``#fragment``, and a page's links to itself are ignored.
+    Without link-text patterns, site-chrome links (navigation and legal footer
+    texts) are neither followed nor kept unless they point to a document file.
+    When link-text patterns are set, only matching pages are followed, and each
+    is also an artifact (e.g. "Next" pagination of a listing). Deduplication is
+    per source, so
     a link reachable from several sources is attributed to each; a page shared
     by several sources is fetched once. A source is incomplete when one of its
     pages failed with a retryable error or the page/file budget cut off a link
@@ -201,14 +216,24 @@ def crawl(
     def classify(link: dict[str, str], depth: int, origin: str) -> tuple[bool, bool]:
         """Return whether a page link is a new artifact and a page to follow."""
         link_url, link_text = link["url"], link.get("text") or ""
-        if not is_http_url(link_url) or not matches_allowed_domain(link_url, allowed):
+        if not matches_allowed_domain(link_url, allowed):
             return False, False
         accepted = matches_include_patterns(link_url, link_text, digger_input)
         document = _is_document_link(link_url, digger_input)
-        artifact = bool(
-            (document or (save_pages and link_text)) and accepted and (link_url, origin) not in seen
+        # Site chrome is skipped as a page and as a web-page artifact; a document
+        # file is kept whatever its link text.
+        chrome = (
+            not save_pages
+            and url_extension(link_url) not in DOCUMENT_EXTENSIONS
+            and _is_navigation_link(link_text)
         )
-        follow = bool(accepted and link_text) if save_pages else not _is_navigation_link(link_text)
+        artifact = bool(
+            (document or (save_pages and link_text))
+            and accepted
+            and not chrome
+            and (link_url, origin) not in seen
+        )
+        follow = bool(accepted and link_text) if save_pages else not chrome
         page = (
             follow
             and not document
@@ -280,7 +305,14 @@ def crawl(
 
         if url in retryable_pages:
             incomplete.add(origin)
-        links = fetched[url] or []
+        # An in-page #anchor names a place in a page, not another page: links that
+        # differ only by anchor are one link, and links back to this page are dropped.
+        here = _page_url(url)
+        links = [
+            {**link, "url": target}
+            for link in fetched[url] or []
+            if is_http_url(link["url"]) and (target := _page_url(link["url"])) != here
+        ]
         for position, link in enumerate(links, start=1):
             artifact, page = classify(link, depth, origin)
             if artifact:
@@ -449,7 +481,10 @@ class HttpDiggerConnector(BaseDiggerConnector):
 
         links: list[dict[str, str]] = []
         for href, text in parser.links:
-            resolved = urljoin(base_url, href)
+            try:
+                resolved = urljoin(base_url, href)
+            except ValueError:  # one malformed href must not cost the page's links
+                continue
             if not re.match(r"^https?://", resolved, flags=re.IGNORECASE):
                 continue
             links.append({"url": resolved, "text": text})

@@ -188,6 +188,17 @@ no target and are bounded only by `runtime.max_files`. Links crawled from
 shared `sources` cannot be graded against a target-templated `document_description`
 (or `coverage`) and are held, not curated, with that reason.
 
+Crawled links are compared without an in-page `#anchor`, which names a place in
+a page rather than another page: anchor variants are one link, links back to
+the page itself are dropped, and links that are not valid http(s) URLs are
+skipped without losing the page's other links. A hash route (`#/…` or `#!…`)
+names a page of a single-page app and is kept. Unless
+`include_link_text_patterns` is set, a link whose whole text is site navigation
+or legal chrome ("Home", "Contact us", "Skip to main content", "Privacy Policy",
+"Terms of Use", "Do Not Sell My Personal Information", "Copyright © 2026 …") is
+neither followed nor kept; a link to a document file (PDF, Office, …) is kept
+whatever its text.
+
 ### `runtime` and `retry_policy`
 
 | Key | Default | Meaning |
@@ -608,7 +619,11 @@ The exact final input must fit `max_context` (equal is allowed). Otherwise the
 document is held before any extraction request: a failed outcome with category
 `targeting` and code `targeting_no_usable_scope` (the locator failed, found
 nothing, or no page of the PDF could be read as text or OCR) or
-`targeting_context_budget_exceeded`. The prior record is left untouched, the
+`targeting_context_budget_exceeded`. The `targeting_no_usable_scope` message
+ends with the reason, for example `no page names the target` or
+`2 pages name the target; pages.auto_locate.max_selected_pages is 1` (a
+document whose identity pages alone exceed the cap is held before any locator
+call). The prior record is left untouched, the
 extract stage ends `failed` (exit 1) even when other documents succeeded, so
 `run` stops before compiling; `psweep compile` can still be run by hand on the
 historical records. A CSV row, including a blank one that forces the full
