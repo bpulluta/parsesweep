@@ -374,6 +374,36 @@
 and this project adheres to <a class="reference external" href="https://semver.org/spec/v2.0.0.html">Semantic Versioning</a>.</p>
 <section id="unreleased">
 <h2><a class="reference external" href="https://github.com/bpulluta/parsesweep/compare/v2.0.1...HEAD">Unreleased</a><a class="headerlink" href="#unreleased" title="Link to this heading">¶</a></h2>
+<section id="fixed-crawl-chrome-and-fragment-links-malformed-links-targeting-hold-reasons">
+<h3>Fixed (crawl chrome and fragment links, malformed links, targeting hold reasons)<a class="headerlink" href="#fixed-crawl-chrome-and-fragment-links-malformed-links-targeting-hold-reasons" title="Link to this heading">¶</a></h3>
+<ul class="simple">
+<li><p>Crawled links are compared without an in-page <code class="docutils literal notranslate"><span class="pre">#anchor</span></code>, so <code class="docutils literal notranslate"><span class="pre">page#main-content</span></code>,
+<code class="docutils literal notranslate"><span class="pre">page#comments</span></code> and other anchor variants are one link, and links back to the
+page itself are dropped; hash routes of single-page apps (<code class="docutils literal notranslate"><span class="pre">#/…</span></code>, <code class="docutils literal notranslate"><span class="pre">#!…</span></code>) still name
+separate pages. Whole-text site navigation and legal chrome (“Terms of
+Use”, “Privacy Statement”, “Do Not Sell My Personal Information”, “Copyright ©
+2026 …”, “Skip to main content”) is no longer kept as a web-page artifact; the
+filter only stopped such pages being followed, and its anchored pattern never
+matched texts such as “Skip to main content”. Links to document files are kept
+whatever their text, <code class="docutils literal notranslate"><span class="pre">include_link_text_patterns</span></code> still decides alone, and “Order”
+and “FAQ” are no longer treated as navigation. Replayed over 1,040 recorded crawled
+candidates from all domains, 77 links drop (50 self-links, 18 fragment duplicates,
+9 chrome pages, all graded 0.0; 15 had cost a review call) and no curated document
+is lost.</p></li>
+<li><p>One malformed link on a crawled page (such as <code class="docutils literal notranslate"><span class="pre">https://[ccpa-preferences]</span></code>) no
+longer costs the page’s other links: the HTTP crawler recorded the whole page as
+failed and never retried it.</p></li>
+<li><p>A document held by automatic targeting now says why: the
+<code class="docutils literal notranslate"><span class="pre">targeting_no_usable_scope</span></code> message ends with the reason and the
+incomplete-targeting log warning includes it, such as <code class="docutils literal notranslate"><span class="pre">no</span> <span class="pre">page</span> <span class="pre">names</span> <span class="pre">the</span> <span class="pre">target</span></code> or
+<code class="docutils literal notranslate"><span class="pre">2</span> <span class="pre">pages</span> <span class="pre">name</span> <span class="pre">the</span> <span class="pre">target;</span> <span class="pre">pages.auto_locate.max_selected_pages</span> <span class="pre">is</span> <span class="pre">1</span></code>. A document
+whose identity pages alone exceed <code class="docutils literal notranslate"><span class="pre">max_selected_pages</span></code> is held before the paid
+locator call, not after it.</p></li>
+<li><p>No prompt, review cache key or locator version changes: existing grades, page
+selections and records are reused. New crawls of a page no longer yield its chrome,
+fragment and self-links; earlier downloads are left in place.</p></li>
+</ul>
+</section>
 <section id="fixed-search-redirects-crawl-cap-ranking-malformed-review-grades-line-numbered-quotes">
 <h3>Fixed (search redirects, crawl cap ranking, malformed review grades, line-numbered quotes)<a class="headerlink" href="#fixed-search-redirects-crawl-cap-ranking-malformed-review-grades-line-numbered-quotes" title="Link to this heading">¶</a></h3>
 <ul class="simple">
@@ -1514,6 +1544,7 @@ CLI, YAML config, and JSON-schema-driven extraction.</p>
             <ul>
 <li><a class="reference internal" href="#">Changelog</a><ul>
 <li><a class="reference internal" href="#unreleased">Unreleased</a><ul>
+<li><a class="reference internal" href="#fixed-crawl-chrome-and-fragment-links-malformed-links-targeting-hold-reasons">Fixed (crawl chrome and fragment links, malformed links, targeting hold reasons)</a></li>
 <li><a class="reference internal" href="#fixed-search-redirects-crawl-cap-ranking-malformed-review-grades-line-numbered-quotes">Fixed (search redirects, crawl cap ranking, malformed review grades, line-numbered quotes)</a></li>
 <li><a class="reference internal" href="#security-filelock-advisories">Security (filelock advisories)</a></li>
 <li><a class="reference internal" href="#changed-ci-actions-on-node-24">Changed (CI actions on Node 24)</a></li>

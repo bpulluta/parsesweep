@@ -30,7 +30,7 @@ psweep.extraction.page_locator
    source SHA-256 and resolved model/effective settings. Cached selections are
    checked against the page count and budget without parsing. ``locate`` returns
    ``None`` when no selection is established; ``incomplete`` tells the caller
-   whether that was a failure or a valid absence.
+   whether that was a failure (and why) or a valid absence.
 
 
 

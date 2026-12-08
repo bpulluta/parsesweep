@@ -471,9 +471,13 @@
 <dd><p>Follow links breadth-first from each source page within the crawl budgets.</p>
 <p>Sources are pages at depth 0 (any non-document URL, including <code class="docutils literal notranslate"><span class="pre">.html</span></code>);
 a page is fetched only while its depth is below <code class="docutils literal notranslate"><span class="pre">max_depth</span></code>. Document
-links become artifacts attributed to their source URL. When link-text
-patterns are set, only matching pages are followed, and each is also an
-artifact (e.g. “Next” pagination of a listing). Deduplication is per source, so
+links become artifacts attributed to their source URL. Links are compared
+without their <code class="docutils literal notranslate"><span class="pre">#fragment</span></code>, and a page’s links to itself are ignored.
+Without link-text patterns, site-chrome links (navigation and legal footer
+texts) are neither followed nor kept unless they point to a document file.
+When link-text patterns are set, only matching pages are followed, and each
+is also an artifact (e.g. “Next” pagination of a listing). Deduplication is
+per source, so
 a link reachable from several sources is attributed to each; a page shared
 by several sources is fetched once. A source is incomplete when one of its
 pages failed with a retryable error or the page/file budget cut off a link
