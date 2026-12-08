@@ -51,7 +51,8 @@ addresses it; defaults and exact rules are in the
 
 ### Too few documents
 
-- Broaden or add `queries`; for Google add `search.params: {udm: web}`.
+- Broaden or add `queries`. If Discovery Notes count links on the search
+  engine's own host, remove the `search.params` filter causing them (Google's `udm`).
 - Queries that rarely find qualifying documents belong in
   `search.fallback_queries`, which runs only for targets still below `keep_top`.
 - Raise `search.max_results` (candidates per query) and

@@ -10,9 +10,8 @@ discovery:
   queries:
     - '"{name}" {state} installation manual filetype:pdf'
   partition_by: [state, name]         # curated/by_state/<s>/by_name/<n>/
-  search:
-    params: {udm: web}                # Google "Web" tab: honours quotes and filetype:
-    # fallback_queries: ['"{name}" {state} manufacturer manual']  # only for targets still short; needs document_description
+  # search:
+  #   fallback_queries: ['"{name}" {state} manufacturer manual']  # only for targets still short; needs document_description
   selection:
     max_per_target: 4                 # downloads graded per target (>= keep_top); one cheap review call each
   document_review:                    # cheap grading keeps irrelevant downloads out of paid extraction

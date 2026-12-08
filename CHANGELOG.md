@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed (search redirects, crawl cap ranking, malformed review grades)
+- The docs and starter template no longer recommend Google's `udm` filter. With it,
+  SerpApi returned most organic links as opaque `www.google.com/goto` redirects
+  (2,818 of 3,777 cached results since November; a three-query control returned 8 of
+  10 with `udm=web` or `udm=14` and 0 without), so URL filters, ranking and
+  deduplication saw only the redirect and some downloads were Google verification
+  pages. Discovery Notes now count result links on the search engine's own host.
+  Removing `udm` from a domain's `search.params` changes its search cache key and
+  discovery fingerprint: the next run searches again (SerpApi calls) and grades any
+  new documents.
+- Each target's `selection.max_per_target` crawled links are now the best ranked by
+  `link_prioritization` rather than the first in page order, so a listing page that
+  links forms before filings no longer fills the cap with forms. `mode: off` keeps
+  page order. Links an earlier run settled keep their slots; only new crawls choose
+  differently and may download and grade other documents.
+- A JSON review grade that breaks the response schema is retried once with its named
+  violations instead of the same request, and a second failure reports them. No
+  prompt, response schema or review cache key changes; existing grades are reused.
+
 ### Security (filelock advisories)
 - The `filelock` override floor rises from 4.2.1 to 4.3.0, and the lock moves
   from 4.2.9 to 4.3.3. The weekly dependency audit reported 30 advisories against

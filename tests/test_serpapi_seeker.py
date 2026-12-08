@@ -372,3 +372,31 @@ def test_search_settings_decide_resume(change, invalidates):
     before = effective_discovery_fingerprint(DiscoveryRequest(**base))
     after = effective_discovery_fingerprint(DiscoveryRequest(**base, **change))
     assert (before != after) is invalidates
+
+
+def test_links_on_the_engine_host_are_counted_and_reported(search, tmp_path, monkeypatch):
+    """Engine-host links are opaque redirects; other subdomains are ordinary documents."""
+    from psweep.discovery import DiscoveryEngine
+
+    search.return_value = {
+        "search_metadata": {"google_url": "https://www.google.com/search?q=q"},
+        "organic_results": [
+            {"link": "https://www.google.com/goto?url=CAESopaque"},
+            {"link": "https://docs.google.com/document/d/1/export?format=pdf"},
+            {"link": "https://a.gov/docket.pdf"},
+            {"link": "https://[malformed/x.pdf"},
+        ],
+    }
+    monkeypatch.chdir(tmp_path)
+    request = DiscoveryRequest(
+        domain="d", queries=["{label} docket"], targets=[{"label": "a"}], seeker_cache=False
+    )
+    state = {"enabled": True, "available": True}
+    _, notes, *_ = DiscoveryEngine()._run_seeker(request, state, [], [])
+    assert any(
+        note.startswith("1 search result link(s) point to the search engine") for note in notes
+    )
+
+    search.return_value["search_metadata"] = {}
+    _, notes, *_ = DiscoveryEngine()._run_seeker(request, state, [], [])
+    assert not any("search engine's own host" in note for note in notes)

@@ -1501,6 +1501,55 @@ def test_a_grounding_failure_costs_one_call_plus_one_repair_and_a_malformed_one_
     assert malformed["review_selected"] and other.get_costs()["llm_calls"] == 2
 
 
+class _ContractClient(MeteredReviewClient):
+    """Answers with the queued evidence objects, recording each follow-up."""
+
+    def __init__(self, *evidence: dict) -> None:
+        super().__init__()
+        self.evidence = list(evidence)
+        self.follow_ups: list = []
+
+    def respond(self, *, follow_up=None, **_kwargs):
+        self.follow_ups.append(follow_up)
+        evidence = self.evidence.pop(0)
+        return {"data": {"grade": 4, "doc_kind": "k", "reason": "r", "evidence": evidence}}
+
+
+def _contract_review(tmp_path, monkeypatch, client):
+    monkeypatch.setattr(
+        document_utils, "extract_text_from_document", lambda _p: "source evidence " * 100
+    )
+    record = _record(tmp_path, "source.txt", "A")
+    reviewer = DocumentReviewer(document_description="records")
+    reviewer._client = client
+    reviewer.review([record], [])
+    return reviewer, record
+
+
+def _object_quote_evidence() -> dict:
+    """The observed slip: a quote field answered in the ``{value, quote}`` shape of ``scope``."""
+    return {**_evidence("source evidence"), "identity_quote": {"value": "v", "quote": "source"}}
+
+
+def test_a_contract_breaking_reply_is_retried_with_its_named_violations(tmp_path, monkeypatch):
+    client = _ContractClient(_object_quote_evidence(), _evidence("source evidence"))
+    reviewer, record = _contract_review(tmp_path, monkeypatch, client)
+    assert record["review_selected"] and reviewer.get_costs()["llm_calls"] == 2
+    assert client.follow_ups[0] is None
+    assistant, user = client.follow_ups[1]
+    assert json.loads(assistant["content"])["evidence"] == _object_quote_evidence()
+    assert "- evidence.identity_quote: must be string or null\n" in user["content"]
+
+
+def test_a_repeated_contract_break_fails_naming_the_violation(tmp_path, monkeypatch):
+    client = _ContractClient(_object_quote_evidence(), _object_quote_evidence())
+    reviewer, record = _contract_review(tmp_path, monkeypatch, client)
+    assert record["review_failed"] and reviewer.get_costs()["llm_calls"] == 2
+    assert record["review_error"] == (
+        "invalid LLM grade: evidence.identity_quote: must be string or null"
+    )
+
+
 # --- Step 12b R2: one bounded grounding repair ------------------------------------------------
 
 _RUN_TOGETHER = "The permit documentdated May 2008 authorizes operation. "
