@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -270,6 +271,60 @@ def test_prior_outcomes_found_again_by_the_crawl_hold_their_cap_slots(monkeypatc
     ]
     kept, _notes = engine._cap_crawled_links(request=request, candidates=routed)
     assert [c.url for c in kept] == [hub, links[0], links[2]]
+
+
+def test_crawl_cap_keeps_the_best_ranked_links_unless_prioritization_is_off():
+    """A docket page lists forms first; the cap keeps keyword-matching filings in input order."""
+
+    def crawled(name, text):
+        return _candidate(
+            f"https://a.gov/docket/{name}.pdf",
+            source="http_digger",
+            reasons=[ROUTE_REASON_CRAWLED],
+            snippet=text,
+            target_id="a",
+        )
+
+    candidates = [
+        crawled("notice", "Notice of Hearing"),
+        crawled("signin", "Sign In Sheet"),
+        crawled("smith", "Public Comment - J. Smith"),
+        crawled("form", "Party Status Application"),
+        crawled("transcript", "Hearing Transcript"),
+    ]
+    ranked = _base_request(
+        selection_primary_per_target=2,
+        link_prioritization_keywords=["comment", "transcript"],
+    )
+    kept, notes = DiscoveryEngine._cap_crawled_links(request=ranked, candidates=candidates)
+    assert [c.url.rsplit("/", 1)[-1] for c in kept] == ["smith.pdf", "transcript.pdf"]
+    assert kept[0] is candidates[2] and notes[0].endswith("skipped 3 crawled link(s).")
+
+    off = replace(ranked, link_prioritization_mode="off")
+    kept, _notes = DiscoveryEngine._cap_crawled_links(request=off, candidates=candidates)
+    assert [c.url.rsplit("/", 1)[-1] for c in kept] == ["notice.pdf", "signin.pdf"]
+
+
+def test_crawl_cap_fills_slots_with_settled_links_before_ranking_new_ones():
+    """A settled link that now ranks lowest still holds its slot; no extra link is admitted."""
+
+    def crawled(name, text, *reasons):
+        return _candidate(
+            f"https://a.gov/{name}.pdf",
+            source="http_digger",
+            reasons=[ROUTE_REASON_CRAWLED, *reasons],
+            snippet=text,
+            target_id="a",
+        )
+
+    settled = crawled("signin", "Sign In Sheet", ROUTE_REASON_PRIOR_OUTCOME)
+    candidates = [settled, crawled("comment", "Public Comment")]
+    request = _base_request(
+        selection_primary_per_target=1, link_prioritization_keywords=["comment"]
+    )
+    kept, notes = DiscoveryEngine._cap_crawled_links(request=request, candidates=candidates)
+    assert kept == [settled]
+    assert notes == ["Crawl cap (selection.max_per_target=1) skipped 1 crawled link(s)."]
 
 
 # ---------------------------------------------------------------------------

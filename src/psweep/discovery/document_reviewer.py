@@ -24,7 +24,7 @@ from datetime import date
 from fractions import Fraction
 from functools import lru_cache
 
-from psweep.utils.evidence import normalize, quote_in_segments
+from psweep.utils.evidence import MATCHER_VERSION, normalize, quote_in_segments
 from pathlib import Path
 from threading import Lock
 from typing import Any
@@ -266,6 +266,32 @@ def _evidence_validator():
     from psweep.extraction.schema_utils import build_schema_validator
 
     return build_schema_validator(_EVIDENCE_SCHEMA)
+
+
+def _schema_problem(error: Any) -> str:
+    """One evidence schema violation as ``path: expectation``, without the offending text."""
+    path = ".".join(["evidence", *(str(part) for part in error.absolute_path)])
+    if error.validator == "type":
+        expected = error.validator_value
+        kinds = " or ".join(expected) if isinstance(expected, list) else expected
+        return f"{path}: must be {kinds}"
+    return f"{path}: {error.message}"
+
+
+def _contract_follow_up(reply: dict[str, Any], problems: list[str]) -> list[dict[str, str]]:
+    """Return a contract-breaking reply to the model with its named violations."""
+    violations = "\n".join(f"- {problem}" for problem in problems)
+    return [
+        {"role": "assistant", "content": json.dumps(reply)},
+        {
+            "role": "user",
+            "content": (
+                f"This JSON does not follow the response schema:\n{violations}\n"
+                "Return the complete corrected JSON object for the same excerpt and schema, "
+                "changing only what these violations require. Return ONLY valid JSON."
+            ),
+        },
+    ]
 
 
 _REVIEW_SCHEMA: dict[str, Any] = {
@@ -580,35 +606,54 @@ class DocumentReviewer:
         return ""
 
     def _valid_evidence(self, evidence: object, *, primary: bool) -> bool:
-        """Validate the current source-evidence contract, including cached records."""
-        if not _evidence_validator().is_valid(evidence):
-            return False
+        return not self._evidence_problems(evidence, primary=primary)
+
+    def _evidence_problems(self, evidence: object, *, primary: bool) -> list[str]:
+        """Name each break of the source-evidence contract, including in cached records."""
+        schema_errors = list(_evidence_validator().iter_errors(evidence))
+        if schema_errors:
+            return [_schema_problem(error) for error in schema_errors]
+        problems: list[str] = []
+        required = f"required for grade {_PRIMARY_GRADE} or higher"
         for field in ("identity_quote", "content_quote"):
             quote = evidence[field]
-            if (quote is not None and not normalize(quote)) or (primary and quote is None):
-                return False
+            if quote is None:
+                if primary:
+                    problems.append(f"evidence.{field}: {required}")
+            elif not normalize(quote):
+                problems.append(f"evidence.{field}: empty quote; use null when absent")
         for field in ("scope", "claim_kind"):
             item = evidence[field]
             if item is None:
                 if primary:
-                    return False
+                    problems.append(f"evidence.{field}: {required}")
             elif any(not value.strip() for value in item.values()):
-                return False
+                problems.append(f"evidence.{field}: value and quote must be non-empty")
         source_date = evidence["source_date"]
         if source_date is not None:
             if not source_date["quote"].strip():
-                return False
-            pattern, suffix, _ = _DATE_PRECISIONS[source_date["precision"]]
+                problems.append("evidence.source_date.quote: must be non-empty")
+            precision = source_date["precision"]
+            pattern, suffix, _ = _DATE_PRECISIONS[precision]
             if not re.fullmatch(pattern, source_date["value"]):
-                return False
-            try:
-                date.fromisoformat(source_date["value"] + suffix)
-            except ValueError:
-                return False
+                problems.append(f"evidence.source_date.value: does not match {precision} precision")
+            else:
+                try:
+                    date.fromisoformat(source_date["value"] + suffix)
+                except ValueError:
+                    problems.append("evidence.source_date.value: not a calendar date")
         labels = evidence["coverage"]
-        return not labels.keys() - self._coverage.keys() and all(
-            all(value.strip() for value in item.values()) for item in labels.values()
+        unknown = sorted(labels.keys() - self._coverage.keys())
+        if unknown:
+            problems.append(
+                f"evidence.coverage: unknown labels {unknown}; allowed {sorted(self._coverage)}"
+            )
+        problems.extend(
+            f"evidence.coverage.{label}: values must be non-empty"
+            for label, item in labels.items()
+            if not all(value.strip() for value in item.values())
         )
+        return problems
 
     @staticmethod
     def _evidence_quotes(evidence: dict[str, Any]) -> dict[str, str]:
@@ -646,28 +691,37 @@ class DocumentReviewer:
             raise EvidenceError("ungrounded", ungrounded)
 
     def _valid_grade(self, grade: object) -> bool:
+        return not self._grade_problems(grade)
+
+    def _grade_problems(self, grade: object) -> list[str]:
         """Require typed grades and the current evidence contract."""
         if not isinstance(grade, dict):
-            return False
+            return ["grade: expected a JSON object"]
         relevance = grade.get("relevance")
-        return (
+        if not (
             isinstance(grade.get("is_primary"), bool)
             and type(relevance) in {int, float}
             and math.isfinite(relevance)
             and 0 <= relevance <= 1
             and grade["is_primary"] == (relevance >= _PRIMARY_GRADE / _TOP_GRADE)
-            and isinstance(grade.get("doc_kind"), str)
-            and isinstance(grade.get("reason"), str)
-            and self._valid_evidence(grade.get("evidence"), primary=grade["is_primary"])
+        ):
+            return [f"grade: expected an integer level 0-{_TOP_GRADE}"]
+        problems = [
+            f"{field}: must be a string"
+            for field in ("doc_kind", "reason")
+            if not isinstance(grade.get(field), str)
+        ]
+        return problems + self._evidence_problems(
+            grade.get("evidence"), primary=grade["is_primary"]
         )
 
-    def _grade_from_reply(self, reply: object) -> dict[str, Any] | None:
-        """Map the anchored level only when its evidence contract is valid."""
+    def _grade_from_reply(self, reply: object) -> tuple[dict[str, Any] | None, list[str]]:
+        """Map the anchored level only when its evidence contract is valid; else name why."""
         if not isinstance(reply, dict):
-            return None
+            return None, ["reply: expected a JSON object"]
         level = reply.get("grade")
         if type(level) is not int or not 0 <= level <= _TOP_GRADE:
-            return None
+            return None, [f"grade: expected an integer level 0-{_TOP_GRADE}"]
         grade = {
             "is_primary": level >= _PRIMARY_GRADE,
             "relevance": level / _TOP_GRADE,
@@ -675,7 +729,8 @@ class DocumentReviewer:
             "reason": reply.get("reason"),
             "evidence": reply.get("evidence"),
         }
-        return grade if self._valid_grade(grade) else None
+        problems = self._grade_problems(grade)
+        return (None if problems else grade), problems
 
     @staticmethod
     def _mark_review_failure(
@@ -826,7 +881,11 @@ class DocumentReviewer:
         escalation: bool,
         decision_key: str,
     ) -> dict[str, Any]:
-        """Escalate uncertain decisions; otherwise allow one malformed-response retry."""
+        """Escalate uncertain decisions; otherwise allow one malformed-response retry.
+
+        The retry answers a JSON reply that broke the contract with the named
+        violations; an unparseable reply is simply asked again.
+        """
         cached = (
             self._grade_memo.get(decision_key) or self._read_cached_grade(decision_key)
             if self._escalate_model
@@ -843,10 +902,15 @@ class DocumentReviewer:
             raise ReviewError(f"LLM unavailable ({type(exc).__name__})") from exc
         attempts = 1 if self._escalate_model else _GRADE_ATTEMPTS
         segments = sample.split(_SAMPLE_SEPARATOR)
+        follow_up: list[dict[str, str]] | None = None
+        problems: list[str] = []
         for _ in range(attempts):
-            reply = self._ask(model, client, target_context, sample, user_prompt)
-            grade = self._grade_from_reply(reply)
+            reply = self._ask(model, client, target_context, sample, user_prompt, follow_up)
+            grade, problems = self._grade_from_reply(reply)
             if grade is None:
+                follow_up = (
+                    _contract_follow_up(reply, problems) if isinstance(reply, dict) else None
+                )
                 continue
             try:
                 self._verify_evidence(grade, segments)
@@ -864,7 +928,7 @@ class DocumentReviewer:
             if self._escalate_model:
                 self._write_cached_grade(decision_key, grade)
             return grade
-        raise ReviewError(f"invalid LLM grade: expected integer level 0-{_TOP_GRADE} and strings")
+        raise ReviewError("invalid LLM grade: " + "; ".join(problems))
 
     def _ask(
         self,
@@ -931,7 +995,7 @@ class DocumentReviewer:
                 ),
             },
         ]
-        grade = self._grade_from_reply(
+        grade, _ = self._grade_from_reply(
             self._ask(model, client, target_context, sample, user_prompt, follow_up)
         )
         if grade is None:
@@ -1004,7 +1068,10 @@ class DocumentReviewer:
         return terminal
 
     def _read_unverifiable(self, cache_key: str) -> _ReviewFailure | None:
-        """Return a stored terminal outcome; it is never a grade (no ``llm`` entry)."""
+        """Return a stored terminal outcome reached under the current quote matcher.
+
+        It is never a grade (no ``llm`` entry).
+        """
         if self._cache_dir is None:
             return None
         try:
@@ -1018,6 +1085,7 @@ class DocumentReviewer:
             not isinstance(message, str)
             or not isinstance(audit, dict)
             or not audit.get("unverifiable")
+            or stored.get("matcher") != MATCHER_VERSION
         ):
             return None
         return _ReviewFailure(
@@ -1033,7 +1101,13 @@ class DocumentReviewer:
         """Best-effort negative entry under the grade's own key; a failed write costs a retry."""
         if self._cache_dir is None:
             return
-        payload = {"unverifiable": {"message": failure.message, "audit": failure.audit}}
+        payload = {
+            "unverifiable": {
+                "message": failure.message,
+                "audit": failure.audit,
+                "matcher": MATCHER_VERSION,
+            }
+        }
         with contextlib.suppress(OSError, TypeError, ValueError):
             atomic_json(self._cache_dir / f"{cache_key}.json", payload)
 

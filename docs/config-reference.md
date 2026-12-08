@@ -153,10 +153,12 @@ discovery:
 | `params` | — | Extra SerpApi parameters sent verbatim (`{engine: bing}`, `{tbm: nws}`); `q`, `num`, `api_key` are reserved. |
 | `fallback_queries` | absent/off | One additional set of target templates, only for targets below `document_review.keep_top` distinct automatically qualified sources. Requires `document_review.document_description`. |
 
-For Google, `params: {udm: web}` (the "Web" tab) is recommended: without it
-Google often ignores quoted names and `site:`. `site:`/`filetype:` are hints,
-not guarantees. Tracking parameters (`utm_*`, `gclid`, `srsltid`, …) are
-dropped from candidate URLs.
+Leave Google's `udm` result filter unset: with it (`web` or `14`) SerpApi returns
+most organic links as opaque `www.google.com/goto` redirects, whose real site URL
+filters, ranking and deduplication cannot see before download; some resolve only
+to a Google verification page. Discovery Notes count result links on the search
+engine's own host. `site:`/`filetype:` are hints, not guarantees. Tracking
+parameters (`utm_*`, `gclid`, `srsltid`, …) are dropped from candidate URLs.
 
 ### `crawl`
 
@@ -178,8 +180,9 @@ fetched once to look for links; crawled links are ordinary candidates, except
 query variants of a configured page (its pagination), which belong to that page.
 Crawled links are downloaded regardless of the search-result quality bar and graded by
 document review. Selection filters and budgets still apply, and each target keeps at
-most `selection.max_per_target` eligible crawled links per discovery stage, in selection
-order, separately from its search results. When a target resumes, links an earlier run
+most `selection.max_per_target` eligible crawled links per discovery stage, the best
+ranked by `link_prioritization` (page order with `mode: off`), separately from its
+search results. When a target resumes, links an earlier run
 already settled keep their places in that count. Links from shared `sources` pages belong to
 no target and are bounded only by `runtime.max_files`. Links crawled from
 shared `sources` cannot be graded against a target-templated `document_description`
@@ -221,7 +224,7 @@ target's caps.
 
 | `link_prioritization` key | Default | Meaning |
 |-----|---------|---------|
-| `mode` | `heuristic` | `heuristic` ranks candidates before download; `off` disables ranking. |
+| `mode` | `heuristic` | `heuristic` ranks search results before download and picks which crawled links fill `max_per_target`; `off` disables ranking (crawled links keep page order). |
 | `top_k` | `0` (no cap) | Optional global ranking cap. |
 | `keywords` | `document`, `download`, `guide`, `report` | Terms that raise a candidate's score; replace the fallback. |
 | `domain_scores` | — | Domain → score adjustment (`{"municode.com": 0.2, ".gov": 0.15}`). A hostname matches itself and its subdomains; a leading-dot suffix matches every host ending in it; negative scores demote. |
@@ -329,6 +332,12 @@ their transcript: a run's copy inherits the curated copy's transcript (matched
 by SHA-256) before review. A recording not yet transcribed (first run) is kept
 without review and transcribed at extraction.
 
+A reply that is not a valid grade is asked once more (with `escalate_model`,
+the stronger model decides instead): a JSON object that breaks the response
+schema is sent back with its named violations (`evidence.identity_quote: must be
+string or null`) for the corrected object; an unparseable reply is simply asked
+again. A second invalid reply fails with those violations in the error.
+
 A grade whose quotes are not found contiguously in one excerpt segment is
 repaired once, then settled. The repair is ONE same-model request that repeats
 the rejected quote and the failing evidence paths and restates the copy rule; it
@@ -341,7 +350,8 @@ entry in `discovered/.review_cache/` under the grade's own key, so the same
 bytes and grading inputs are never billed again and the partition completes
 (worst case 2 calls per unique document per grading-input version). Changing a
 grading input (model, description, prompt, keywords, `max_chars`) changes the
-key and retries it; provider, transport and attempt-budget failures stay
+key and retries it, and an entry stored under earlier quote-matching rules is
+retried once; provider, transport and attempt-budget failures stay
 retryable. `human_decision` `keep`/`reject` resolves a held document.
 
 The record's `review_initial_error` reads `invalid document grade evidence:
@@ -422,6 +432,9 @@ and precision, and quoted configured coverage labels. Accepted grades3–4 requi
 identity/content and scope/claim evidence that occurs in an actual sampled segment.
 Quotes cannot bridge disconnected sample windows or borrow target metadata.
 Matching ignores case, punctuation and spacing on whole words, as in extraction,
+and a quote may skip margin line or page numbers (lines holding only an integer
+between words, as in pre-filed testimony, hearing transcripts and bills;
+a number line next to a numeral is never skipped),
 but review quotes must be contiguous: an ellipsis is literal punctuation (such as
 a table-of-contents dot leader), never an elision.
 Invalid/fabricated evidence follows the existing failed-review/escalation path;

@@ -12,7 +12,7 @@ from urllib.parse import urlencode, urlsplit
 
 from psweep.discovery.constants import RESERVED_SEARCH_PARAMS
 from psweep.discovery.targets import render_target_template
-from psweep.discovery.urls import canonical_url
+from psweep.discovery.urls import canonical_url, url_host
 from psweep.utils.file_io import atomic_json
 from psweep.utils.retry import compute_backoff, is_transient_error
 from psweep.exceptions import AttemptBudgetExceeded
@@ -196,7 +196,8 @@ class SerpApiSeeker(BaseSeekerConnector):
                     f"SerpApi search failed for query '{rendered_query}': {sanitized_message}"
                 ) from exc
 
-            normalized = self._normalize_results(results, rendered_query, str(params["engine"]))
+            engine = str(params["engine"])
+            normalized = self._normalize_results(results, rendered_query, engine)
             per_query: dict[str, dict[str, Any]] = {}
             for candidate in normalized:
                 per_query.setdefault(candidate["url"], candidate)
@@ -209,6 +210,7 @@ class SerpApiSeeker(BaseSeekerConnector):
                     "unique": len(per_query),
                     "retained": len(limited),
                     "limit": seeker_input.max_results,
+                    "engine_redirects": self._engine_redirects(results, engine),
                 }
             )
             ranked_by_query.append(limited)
@@ -344,6 +346,20 @@ class SerpApiSeeker(BaseSeekerConnector):
             "q": rendered_query,
             "num": seeker_input.max_results,
         }
+
+    @staticmethod
+    def _engine_redirects(serpapi_response: dict[str, Any], engine: str) -> int:
+        """Count organic links on the search engine's own host (opaque redirect wrappers)."""
+        metadata = serpapi_response.get("search_metadata")
+        engine_url = metadata.get(f"{engine}_url") if isinstance(metadata, dict) else None
+        host = url_host(engine_url) if isinstance(engine_url, str) else ""
+        if not host:
+            return 0
+        return sum(
+            1
+            for result in serpapi_response.get("organic_results", [])
+            if isinstance(result.get("link"), str) and url_host(result["link"]) == host
+        )
 
     @staticmethod
     def _normalize_results(

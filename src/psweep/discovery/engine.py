@@ -897,12 +897,20 @@ class DiscoveryEngine:
             )
 
         candidates = list(chain.from_iterable(selected_by_target))
+        query_results = getattr(seeker, "query_results", [])
         notes.extend(
             f"Search '{item['query']}': returned {item['returned']}, "
             f"retained {item['retained']} (limit {item['limit']}, "
             f"cache={'hit' if item['cache_hit'] else 'miss'})."
-            for item in getattr(seeker, "query_results", [])
+            for item in query_results
         )
+        redirects = sum(item["engine_redirects"] for item in query_results)
+        if redirects:
+            notes.append(
+                f"{redirects} search result link(s) point to the search engine's own host "
+                "(opaque redirects): URL filters, ranking and deduplication cannot see their "
+                "real site before download. Check search.params."
+            )
         notes.append(
             f"SerpApi seeker returned {total_discovered} candidate(s) "
             f"across {total_inputs} target(s)."
@@ -927,12 +935,7 @@ class DiscoveryEngine:
             effective_top_k: int | None = max(1, top_k_setting) if top_k_setting > 0 else None
             if effective_top_k and len(candidates) <= effective_top_k:
                 effective_top_k = None  # no additional cap needed
-            prioritizer = LinkPrioritizer(
-                keywords=request.link_prioritization_keywords,
-                domain_authority_overrides=(request.link_prioritization_domain_scores or None),
-                top_k=effective_top_k,
-                shopping_path_keywords=(request.link_prioritization_shopping_keywords),
-            )
+            prioritizer = self._link_prioritizer(request, top_k=effective_top_k)
             ranked_candidates, prioritizer_lineage = prioritizer.prioritize(candidates)
             notes.append(
                 f"Link prioritizer ({mode}) ranked {len(candidates)} candidate(s) "
@@ -947,6 +950,20 @@ class DiscoveryEngine:
             prioritizer_lineage,
             target_selection_metrics,
             seeker.queries_run,
+        )
+
+    @staticmethod
+    def _link_prioritizer(
+        request: DiscoveryRequest, *, top_k: int | None
+    ) -> LinkPrioritizer | None:
+        """The configured link ranker, or ``None`` when ``link_prioritization.mode`` is off."""
+        if (request.link_prioritization_mode or "heuristic").lower() == "off":
+            return None
+        return LinkPrioritizer(
+            keywords=request.link_prioritization_keywords,
+            domain_authority_overrides=(request.link_prioritization_domain_scores or None),
+            top_k=top_k,
+            shopping_path_keywords=(request.link_prioritization_shopping_keywords),
         )
 
     @staticmethod
@@ -1928,38 +1945,48 @@ class DiscoveryEngine:
         notes.extend([f"Post-routing {n}" for n in filter_notes])
         return configured + filtered, notes
 
-    @staticmethod
+    @classmethod
     def _cap_crawled_links(
+        cls,
         *,
         request: DiscoveryRequest,
         candidates: list[DiscoveryCandidate],
     ) -> tuple[list[DiscoveryCandidate], list[str]]:
-        """Keep each target's first ``max_per_target`` eligible crawled links.
+        """Keep each target's ``max_per_target`` best-ranked eligible crawled links.
 
-        Crawled links form their own pool in selection order, so they never displace
-        selected search results. Pagination of a configured page and links without a
-        target (shared listings, bounded by ``runtime.max_files``) are not capped.
-        Links settled by an earlier run hold a slot and are always kept.
+        Crawled links form their own pool, so they never displace selected search
+        results. The pool is ranked by the search-result heuristic (link text as
+        evidence) unless ``link_prioritization.mode`` is ``off``; ties and ``off``
+        keep page order, and kept links stay in input order. Pagination of a
+        configured page and links without a target (shared listings, bounded by
+        ``runtime.max_files``) are not capped. Links settled by an earlier run are
+        always kept and fill slots before new links compete for the rest.
         """
         cap = max(1, int(request.selection_primary_per_target or 1))
+        pool = [
+            candidate
+            for candidate in candidates
+            if candidate.target_id is not None
+            and candidate.source != CONFIGURED_SOURCE
+            and ROUTE_REASON_CRAWLED in candidate.reasons
+        ]
+        prioritizer = cls._link_prioritizer(request, top_k=None)
+        if prioritizer is not None and pool:
+            _ranked, lineage = prioritizer.prioritize(pool)
+            pool = [pool[entry["original_rank"]] for entry in lineage]
+        pool.sort(key=lambda candidate: ROUTE_REASON_PRIOR_OUTCOME not in candidate.reasons)
         counts: Counter[str] = Counter()
-        kept: list[DiscoveryCandidate] = []
-        for candidate in candidates:
+        dropped: set[int] = set()
+        for candidate in pool:
+            counts[candidate.target_id] += 1
             if (
-                candidate.target_id is not None
-                and candidate.source != CONFIGURED_SOURCE
-                and ROUTE_REASON_CRAWLED in candidate.reasons
+                counts[candidate.target_id] > cap
+                and ROUTE_REASON_PRIOR_OUTCOME not in candidate.reasons
             ):
-                counts[candidate.target_id] += 1
-                if (
-                    counts[candidate.target_id] > cap
-                    and ROUTE_REASON_PRIOR_OUTCOME not in candidate.reasons
-                ):
-                    continue
-            kept.append(candidate)
-        dropped = len(candidates) - len(kept)
+                dropped.add(id(candidate))
+        kept = [candidate for candidate in candidates if id(candidate) not in dropped]
         notes = (
-            [f"Crawl cap (selection.max_per_target={cap}) skipped {dropped} crawled link(s)."]
+            [f"Crawl cap (selection.max_per_target={cap}) skipped {len(dropped)} crawled link(s)."]
             if dropped
             else []
         )
@@ -2322,7 +2349,7 @@ class DiscoveryEngine:
             for candidate in candidates:
                 origins.setdefault(candidate.url, []).append(candidate)
             # A prior outcome found again regains its crawl provenance, so the
-            # per-target cap counts it in crawl order, as on the run that found it.
+            # per-target cap counts it first, holding the slot the run that found it used.
             prior_keys = {
                 (c.url, c.target_id) for c in candidates if ROUTE_REASON_PRIOR_OUTCOME in c.reasons
             }

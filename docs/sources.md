@@ -14,8 +14,6 @@ discovery:
   targets: targets.csv
   queries:
     - '"{utility_name}" {state} electric tariff filetype:pdf'
-  search:
-    params: {udm: web}          # Google "Web" tab: honours quotes and site:
 ```
 
 ## 2. Structured export (CSV / XLSX)
