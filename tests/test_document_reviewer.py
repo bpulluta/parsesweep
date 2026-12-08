@@ -1731,6 +1731,17 @@ def test_a_changed_grading_input_retries_automatically(tmp_path, monkeypatch):
     assert len(retry.follow_ups) == 1
 
 
+def test_an_unverifiable_entry_from_another_quote_matcher_is_retried(tmp_path, monkeypatch):
+    from psweep.discovery import document_reviewer
+
+    _cached_run(tmp_path, monkeypatch, _RepairClient("document dated", "documents dated"))
+    monkeypatch.setattr(document_reviewer, "MATCHER_VERSION", "next")
+    retry = _RepairClient("documentdated")
+    _, record, _ = _cached_run(tmp_path, monkeypatch, retry)
+    assert record["review_selected"] and not record.get("review_unverifiable")
+    assert retry.follow_ups == [None]
+
+
 def test_provider_failure_and_budget_exhaustion_stay_retryable_with_no_negative_entry(
     tmp_path, monkeypatch
 ):

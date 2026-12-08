@@ -350,7 +350,8 @@ entry in `discovered/.review_cache/` under the grade's own key, so the same
 bytes and grading inputs are never billed again and the partition completes
 (worst case 2 calls per unique document per grading-input version). Changing a
 grading input (model, description, prompt, keywords, `max_chars`) changes the
-key and retries it; provider, transport and attempt-budget failures stay
+key and retries it, and an entry stored under earlier quote-matching rules is
+retried once; provider, transport and attempt-budget failures stay
 retryable. `human_decision` `keep`/`reject` resolves a held document.
 
 The record's `review_initial_error` reads `invalid document grade evidence:
@@ -431,6 +432,9 @@ and precision, and quoted configured coverage labels. Accepted grades3–4 requi
 identity/content and scope/claim evidence that occurs in an actual sampled segment.
 Quotes cannot bridge disconnected sample windows or borrow target metadata.
 Matching ignores case, punctuation and spacing on whole words, as in extraction,
+and a quote may skip margin line or page numbers (lines holding only an integer
+between words, as in pre-filed testimony, hearing transcripts and bills;
+a number line next to a numeral is never skipped),
 but review quotes must be contiguous: an ellipsis is literal punctuation (such as
 a table-of-contents dot leader), never an elision.
 Invalid/fabricated evidence follows the existing failed-review/escalation path;

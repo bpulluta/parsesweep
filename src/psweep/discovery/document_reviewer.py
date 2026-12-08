@@ -24,7 +24,7 @@ from datetime import date
 from fractions import Fraction
 from functools import lru_cache
 
-from psweep.utils.evidence import normalize, quote_in_segments
+from psweep.utils.evidence import MATCHER_VERSION, normalize, quote_in_segments
 from pathlib import Path
 from threading import Lock
 from typing import Any
@@ -1068,7 +1068,10 @@ class DocumentReviewer:
         return terminal
 
     def _read_unverifiable(self, cache_key: str) -> _ReviewFailure | None:
-        """Return a stored terminal outcome; it is never a grade (no ``llm`` entry)."""
+        """Return a stored terminal outcome reached under the current quote matcher.
+
+        It is never a grade (no ``llm`` entry).
+        """
         if self._cache_dir is None:
             return None
         try:
@@ -1082,6 +1085,7 @@ class DocumentReviewer:
             not isinstance(message, str)
             or not isinstance(audit, dict)
             or not audit.get("unverifiable")
+            or stored.get("matcher") != MATCHER_VERSION
         ):
             return None
         return _ReviewFailure(
@@ -1097,7 +1101,13 @@ class DocumentReviewer:
         """Best-effort negative entry under the grade's own key; a failed write costs a retry."""
         if self._cache_dir is None:
             return
-        payload = {"unverifiable": {"message": failure.message, "audit": failure.audit}}
+        payload = {
+            "unverifiable": {
+                "message": failure.message,
+                "audit": failure.audit,
+                "matcher": MATCHER_VERSION,
+            }
+        }
         with contextlib.suppress(OSError, TypeError, ValueError):
             atomic_json(self._cache_dir / f"{cache_key}.json", payload)
 

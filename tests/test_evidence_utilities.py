@@ -36,3 +36,31 @@ def test_numeric_range_linebreak_never_creates_a_new_number():
     assert not quote_in_segments("Capacity 510 MW", [source])
     assert quote_present("Capacity 5-10 MW", source)
     assert quote_present("multi-year target", "multi-\nyear target")
+
+
+def test_a_quote_may_skip_margin_line_and_page_numbers_but_no_other_text():
+    source = (
+        "the results of the \r\n35 \r\nshadow flicker modeling\n564\n22 \ndecom-\n36\nmissioning"
+    )
+    assert quote_present("results of the shadow flicker modeling", source, elide=False)
+    assert quote_present("flicker modeling decommissioning", source, elide=False)
+    assert quote_present("results of the 35 shadow", source, elide=False)
+    assert not quote_present("the results of the modeling", source, elide=False)
+    assert not quote_present("permit fee due", "permit fee\n245 USD\ndue", elide=False)
+    assert not quote_present("permit fee due", "permit fee\n24500\ndue", elide=False)
+
+
+@pytest.mark.parametrize(
+    ("quote", "source"),
+    [
+        ("Capacity 5 MW", "Capacity 5-\n10\nMW"),
+        ("Capacity 5 MW", "Capacity 5 \u2013\r\n10\r\nMW"),
+        ("Capacity 5 MW", "Capacity 5/\n10\nMW"),
+        ("setback of 1 feet", "setback of 1,\n500\nfeet"),
+        ("setback of 1 feet", "setback of 1'\n000\nfeet"),
+        ("rate of 2 per kWh", "rate of 2.\n25\nper kWh"),
+        ("Permit fee $300", "Permit fee\n150\n$300 commercial"),
+    ],
+)
+def test_a_number_line_next_to_a_numeral_is_never_skipped(quote, source):
+    assert not quote_present(quote, source, elide=False)
