@@ -488,6 +488,7 @@ class PageLocator(_BaseLocator):
                 user_prompt=user_prompt,
                 suppress_errors=True,
                 admit=True,
+                strict_outcomes=True,
             )
         except RequestNotAdmittedError:
             self._last_range_failure = "request_not_admitted"
@@ -495,21 +496,15 @@ class PageLocator(_BaseLocator):
         except APIKeyError:
             raise
         except ResponseOutcomeError as exc:
-            self._last_range_failure = {
-                "response_empty": "response_empty",
-                "response_not_json": "malformed_response",
-            }.get(exc.code, "incomplete_response")
-            logger.debug("Page locator response rejected (%s)", self._last_range_failure)
+            self._last_range_failure = exc.code
+            logger.debug("Page locator response rejected (%s)", exc.code)
             return None
         except Exception:  # noqa: BLE001 - fall back to no targeting
             self._last_range_failure = "request_failed"
             logger.debug("Page locator LLM request failed")
             return None
 
-        data = result.get("data") if isinstance(result, dict) else None
-        if not isinstance(data, dict):
-            self._last_range_failure = "response_missing"
-            return None
+        data = result["data"]
         if "ranges" not in data:
             self._last_range_failure = "ranges_missing"
             return None
@@ -535,13 +530,14 @@ class PageLocator(_BaseLocator):
 
     def _range_failure_message(self, stage: str) -> str:
         reason = {
-            "response_missing": "response was missing",
+            "response_empty": "response was empty",
+            "response_not_json": "response was not a JSON object",
+            "response_truncated": "response was truncated",
+            "response_refused": "response was refused",
             "ranges_missing": "response did not contain ranges",
             "malformed_response": "response was malformed",
             "malformed_bounds": "response contained malformed range bounds",
             "out_of_document_range": "response contained a range outside the document",
-            "response_empty": "response was empty",
-            "incomplete_response": "response was incomplete",
             "request_failed": "request failed",
             "request_not_admitted": "request was not admitted",
             "index_request_limit": "exceeded the locator request limit",

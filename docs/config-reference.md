@@ -661,9 +661,12 @@ fails, the pages found so far are extracted with
 `coverage.targeting_incomplete` and a warning in the record; such a record
 is never reused, and the document is
 located again on the next run.
-The bounded failure reason distinguishes missing response/ranges, malformed
-bounds, out-of-document ranges, request failure and request non-admission. It
-does not include source text, model output or exception details.
+The bounded failure reason names an empty, non-JSON-object, truncated or
+refused answer, missing or malformed ranges, malformed bounds, an
+out-of-document range, a failed request or a request that was not admitted. A
+truncated or refused answer is rejected even when it parses, so it never counts
+as "no section" or "no further references". The reason does not include source
+text, model output or exception details.
 With `save_discovered`, `extracted/discovered_page_ranges.csv` (the `pages.csv`
 columns, one row per range) lists the pages behind every current record, reused
 records included. Non-PDF selections are saved under `extracted/.sections/` as
@@ -715,7 +718,8 @@ regenerated**, because a second paid call cannot repair them:
 | `response_truncated` | The provider stopped at its output length limit; even schema-valid JSON is incomplete. |
 | `response_refused` | The provider refused (a `refusal` field or `content_filter` termination). |
 
-An empty answer (`response_empty`), a non-JSON answer (`response_not_json`) or a
+An empty answer (`response_empty`), a non-JSON answer or a JSON value that is
+not an object (`response_not_json`) or a
 JSON answer the schema rejects (`schema_validation_failed`) earns **at most one**
 feedback generation. It resends the original request unchanged (same schema,
 response format, selected evidence and output cap) plus the rejected answer and

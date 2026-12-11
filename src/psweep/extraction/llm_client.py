@@ -511,8 +511,9 @@ class LLMClient:
         """
         Extract structured data using LLM.
 
-        ``strict_outcomes`` (primary extraction only) rejects refused and
-        length-terminated answers, and raises empty/non-JSON answers as
+        An answer that is not a JSON object is always rejected. ``strict_outcomes``
+        (primary extraction and the page locator) also rejects refused and
+        length-terminated answers, and raises every rejected answer as a coded
         ``ResponseOutcomeError``; other callers keep accepting what they always
         did. ``follow_up`` messages are appended after the unchanged request.
         ``page_images`` (rendered PDF pages) are sent after the text through the
@@ -647,6 +648,15 @@ class LLMClient:
                         f"(provider={self.provider}, model={self.model}): {e}"
                     )
                     raise rejected(message, "response_not_json") from None
+            if not isinstance(data, dict):
+                (logger.debug if suppress_errors else logger.error)(
+                    "Model returned a JSON %s, not an object", type(data).__name__
+                )
+                message = (
+                    f"Model returned a JSON {type(data).__name__}, not an object "
+                    f"(provider={self.provider}, model={self.model})"
+                )
+                raise rejected(message, "response_not_json")
 
         except ExtractionError as exc:
             exc.usage = measured

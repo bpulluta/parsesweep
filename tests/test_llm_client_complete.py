@@ -342,7 +342,7 @@ def test_extraction_error_records_classify_provider_failures(monkeypatch, failur
     assert "sk-123" not in record["message"] and "://" not in record["message"]
 
 
-# --- Step 8: explicit response outcomes (opt-in, extraction only) -------------
+# --- Step 8: explicit response outcomes (opt-in: extraction, page locator) ----
 
 
 def _extract(client, reply, **kwargs):
@@ -383,7 +383,13 @@ def test_other_callers_keep_accepting_length_terminated_json():
 
 
 @pytest.mark.parametrize(
-    ("content", "code"), [(None, "response_empty"), ("not json", "response_not_json")]
+    ("content", "code"),
+    [
+        (None, "response_empty"),
+        ("not json", "response_not_json"),
+        ("[1, 2]", "response_not_json"),
+        ('"text"', "response_not_json"),
+    ],
 )
 def test_strict_extraction_classifies_unusable_answers_as_repairable(content, code):
     from psweep.exceptions import ResponseOutcomeError
@@ -394,13 +400,14 @@ def test_strict_extraction_classifies_unusable_answers_as_repairable(content, co
     assert caught.value.usage["cost"] == 0.02
 
 
-@pytest.mark.parametrize("content", [None, "not json"])
+@pytest.mark.parametrize("content", [None, "not json", "[1, 2]"])
 def test_non_strict_unusable_answers_stay_plain_extraction_errors(content):
     from psweep.exceptions import ResponseOutcomeError
 
     with pytest.raises(ExtractionError) as caught:
         _extract(_proxy(), _reply(content=content))
     assert not isinstance(caught.value, ResponseOutcomeError)
+    assert caught.value.usage["cost"] == 0.02
 
 
 def test_follow_up_messages_follow_the_unchanged_original_request():

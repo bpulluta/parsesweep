@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed (page-locator answer outcomes and non-object JSON answers)
+- Empty, non-JSON, truncated and refused page-locator answers were reported as
+  `request failed`, because the locator did not ask the LLM client to classify
+  answer outcomes. They now report `response was empty`, `response was not a JSON
+  object`, `response was truncated` or `response was refused`; `request failed` is
+  left for provider failures. A length-terminated or refused answer is now
+  rejected even when it parses, instead of counting as "no section" or "no further
+  references" and caching that scope as complete.
+- A JSON answer that is not an object, such as an array, is now rejected as
+  `response_not_json` with its usage, for every LLM caller. It used to raise an
+  internal error, so primary extraction lost the call's usage and skipped its one
+  feedback generation, and discovery review counted it as a route failure and
+  stopped using that route for the rest of the run.
+- No prompt, review cache key, locator version or extraction fingerprint changes:
+  existing grades, page selections and records are reused.
+
 ### Fixed (scoped PDF coverage)
 - Selecting only unreadable raster pages no longer promotes their native
   captions to complete evidence via the text-only fallback. The PDF
@@ -54,7 +70,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `2 pages name the target; pages.auto_locate.max_selected_pages is 1`. A document
   whose identity pages alone exceed `max_selected_pages` is held before the paid
   locator call, not after it.
-- Page-locator failures now distinguish missing responses, malformed bounds,
+- Page-locator failures now distinguish missing ranges, malformed bounds,
   out-of-document ranges, request failures and request non-admission with bounded
   reasons. An explicit empty range list remains a valid "no further references";
   response and exception text is not logged.
