@@ -144,6 +144,37 @@ def _contract_matches(source_contract: dict[str, Any], current_contract: dict[st
     ) == current_contract.get("coverage_descriptions")
 
 
+def _audit_line(position: int, record: dict[str, Any], run_id: str, ledger_rows: set[str]) -> str:
+    """One manifest record with its reason and where to audit or edit it."""
+    reason = (
+        record.get("error")
+        or record.get("review_error")
+        or record.get("eligibility_reason")
+        or record.get("reason")
+        or record.get("status")
+        or "pending review"
+    )
+    path = str(record.get("path") or "")
+    original = (
+        "original bytes available"
+        if path and Path(path).is_file()
+        else "original bytes unavailable"
+    )
+    decision = record.get("human_decision")
+    override = f"manual {decision} · " if decision in {"keep", "reject"} else ""
+    relative_path = str(record.get("relative_path") or "")
+    pointer = (
+        f"ledger row {relative_path}"
+        if relative_path and relative_path in ledger_rows
+        else f"manifest downloads[{position}]"
+    )
+    return (
+        f"- {_label(record)} · {override}{record.get('status') or 'pending'} · "
+        f"{record.get('url') or record.get('source_url') or 'source URL unavailable'} · "
+        f"{reason} · {original} · run {run_id} · {pointer}"
+    )
+
+
 def render_operator_view(
     manifest_path: Path,
     *,
@@ -189,23 +220,28 @@ def render_operator_view(
             effective.append(record)
 
     records = [
-        record
-        for record in manifest.get("downloads", [])
+        (position, record)
+        for position, record in enumerate(manifest.get("downloads", []))
         if isinstance(record, dict) and _matches(record, target=target, field=None, source=source)
     ]
-    exceptions = [
-        record
-        for record in records
-        if record.get("status") != "downloaded"
-        or record.get("review_failed")
-        or record.get("eligibility_state") in {"held", "unreadable"}
-        or record.get("retryable")
-        or record.get("review_unverifiable")
-        or record.get("human_decision") in {"keep", "reject"}
+    overrides = [
+        (position, record)
+        for position, record in records
+        if record.get("human_decision") in {"keep", "reject"}
     ]
-    routine_rejects = sum(record.get("human_decision") == "reject" for record in exceptions)
-    exceptions = [record for record in exceptions if record.get("human_decision") != "reject"]
-    routine_mirrors = sum(bool(record.get("review_redundant")) for record in records)
+    exceptions = [
+        (position, record)
+        for position, record in records
+        if record.get("human_decision") not in {"keep", "reject"}
+        and (
+            record.get("status") != "downloaded"
+            or record.get("review_failed")
+            or record.get("eligibility_state") in {"held", "unreadable"}
+            or record.get("retryable")
+            or record.get("review_unverifiable")
+        )
+    ]
+    routine_mirrors = sum(bool(record.get("review_redundant")) for _, record in records)
     manifest_errors = manifest.get("errors") or []
     if not isinstance(manifest_errors, list):
         raise TypeError("Discovery manifest errors must be a list")
@@ -234,9 +270,13 @@ def render_operator_view(
         f"Effective published source records: {len(effective)}",
     ]
     review_path = Path(str(lineage.get("review_index_csv") or manifest_path.parent / "review.csv"))
+    ledger_rows: set[str] = set()
     if review_path.is_file():
         with review_path.open(encoding="utf-8", newline="") as handle:
-            editable_rows = sum(1 for _ in csv.DictReader(handle))
+            editable_rows = 0
+            for row in csv.DictReader(handle):
+                editable_rows += 1
+                ledger_rows.add(str(row.get("relative_path") or ""))
         lines.append(f"Editable audit ledger: {review_path} ({editable_rows} rows; unchanged)")
     else:
         lines.append(f"Editable audit ledger unavailable: {review_path}")
@@ -254,7 +294,7 @@ def render_operator_view(
         lines.append("Coverage contract: not stored for this run; no percentage inferred")
 
     lines.append("Published sources (informational; selection is not a human decision):")
-    if not effective and not exceptions and not visible_errors:
+    if not effective and not exceptions and not overrides and not visible_errors:
         lines.append("No matching published source or exception records.")
     for record in effective[:_DEFAULT_SOURCE_LIMIT]:
         label = _label(record)
@@ -290,6 +330,14 @@ def render_operator_view(
             f"drill down with --view-target, --view-field or --view-source."
         )
 
+    metrics = (
+        manifest.get("stage_summaries", {})
+        .get("acceptance_metrics", {})
+        .get("unknown_target_discovery", {})
+        .get("targets", [])
+    )
+    if not isinstance(metrics, list):
+        metrics = []
     if fields:
         coverage_by_target: dict[str, set[str]] = defaultdict(set)
         label_by_target: dict[str, str] = {}
@@ -299,13 +347,7 @@ def render_operator_view(
             target_id = str(record.get("target_id") or "_shared")
             label_by_target[target_id] = _label(record)
             coverage_by_target[target_id].update(_field_support(record))
-        metrics = (
-            manifest.get("stage_summaries", {})
-            .get("acceptance_metrics", {})
-            .get("unknown_target_discovery", {})
-            .get("targets", [])
-        )
-        for metric in metrics if isinstance(metrics, list) else []:
+        for metric in metrics:
             if isinstance(metric, dict) and metric.get("target_id"):
                 key = str(metric["target_id"])
                 label_by_target.setdefault(key, str(metric.get("target_label") or key))
@@ -324,43 +366,30 @@ def render_operator_view(
             lines.append(
                 f"- {label}: {result}; missing {', '.join(missing) if missing else 'none'}"
             )
-        pending_metrics = (
-            [
-                metric
-                for metric in metrics
-                if isinstance(metric, dict) and metric.get("source_status") == "pending"
-            ]
-            if isinstance(metrics, list)
-            else []
-        )
-        if pending_metrics:
-            lines.append("Target-only acquisition exceptions:")
-            for metric in pending_metrics:
-                reason = ", ".join(metric.get("pending_reasons") or []) or "acquisition unfinished"
-                lines.append(f"- {metric.get('target_label') or metric.get('target_id')}: {reason}")
+    pending_metrics = [
+        metric
+        for metric in metrics
+        if isinstance(metric, dict) and metric.get("source_status") == "pending"
+    ]
+    if pending_metrics:
+        lines.append("Target-only acquisition exceptions:")
+        for metric in pending_metrics:
+            reason = ", ".join(metric.get("pending_reasons") or []) or "acquisition unfinished"
+            label = (
+                metric.get("target_label")
+                or metric.get("target_id")
+                or f"target index {metric.get('target_index')}"
+            )
+            lines.append(f"- {label}: {reason}")
 
     lines.append(f"Outstanding exceptions: {len(exceptions)}")
-    for record in exceptions:
-        label = _label(record)
-        reason = (
-            record.get("error")
-            or record.get("review_error")
-            or record.get("eligibility_reason")
-            or record.get("reason")
-            or record.get("status")
-            or "pending review"
-        )
-        path = str(record.get("path") or "")
-        original = (
-            "original bytes available"
-            if path and Path(path).is_file()
-            else "original bytes unavailable"
-        )
-        lines.append(
-            f"- {label} · {record.get('status') or 'pending'} · "
-            f"{record.get('url') or record.get('source_url') or 'source URL unavailable'} · "
-            f"{reason} · {original} · run {run_id}"
-        )
+    lines.extend(
+        _audit_line(position, record, run_id, ledger_rows) for position, record in exceptions
+    )
+    lines.append(f"Manual overrides: {len(overrides)}")
+    lines.extend(
+        _audit_line(position, record, run_id, ledger_rows) for position, record in overrides
+    )
     if visible_errors:
         lines.append("Manifest errors (including errors without an editable row):")
         lines.extend(
@@ -372,8 +401,6 @@ def render_operator_view(
                 for error in visible_errors
             ]
         )
-    if routine_rejects:
-        lines.append(f"Routine human rejects grouped: {routine_rejects}")
     if routine_mirrors:
         lines.append(f"Routine source mirrors grouped: {routine_mirrors}")
     lines.append(f"Full audit: {manifest_path} and {index_path}")

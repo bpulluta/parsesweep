@@ -272,6 +272,120 @@ def test_operator_view_projects_many_targets_and_reads_carried_contract_once(
     )
 
 
+def test_operator_view_lists_every_exception_and_override_with_its_audit_pointer(tmp_path):
+    domain = tmp_path / "discovered"
+    run = domain / "runs" / "run-1"
+    documents = run / "documents"
+    documents.mkdir(parents=True)
+    for name in ("kept.pdf", "rejected.pdf", "routine.pdf", "mirror.pdf"):
+        (documents / name).write_bytes(name.encode())
+
+    def record(name, **fields):
+        return {
+            "target_id": "target-1",
+            "target_label": "Example target",
+            "status": "downloaded",
+            "relative_path": name,
+            "path": str(documents / name) if name else "",
+            "url": f"https://source.test/{name}",
+            **fields,
+        }
+
+    downloads = [
+        record("kept.pdf", human_decision="keep", review_selected=False),
+        record("rejected.pdf", human_decision="reject", review_selected=True),
+        record("pruned-reject.pdf", human_decision="reject", review_selected=True),
+        record(
+            "unverifiable.pdf",
+            review_failed=True,
+            review_unverifiable=True,
+            review_error="review unverifiable: ungrounded quote",
+        ),
+        record("held.pdf", eligibility_state="held", eligibility_reason="password required"),
+        record("scan.pdf", status="skipped_unreadable", reason="no extractable text"),
+        record(
+            "", status="failed", url="https://source.test/busy", error="HTTP 503", retryable=True
+        ),
+        record("", status="failed", url="https://source.test/gone", error="HTTP 404"),
+        record("routine.pdf", review_selected=False),
+        record("mirror.pdf", review_selected=False, review_redundant=True),
+    ]
+    review = run / "review.csv"
+    review.write_text(
+        "relative_path,human_decision\n"
+        "kept.pdf,keep\nrejected.pdf,reject\npruned-reject.pdf,reject\n"
+        "unverifiable.pdf,\nheld.pdf,\nroutine.pdf,\nmirror.pdf,\n",
+        encoding="utf-8",
+    )
+    review_before = review.read_bytes()
+    (domain / "download_index.csv").write_text(
+        "run_id,target_id,relative_path,url,curated_selected\n"
+        "run-1,target-1,kept.pdf,https://source.test/kept.pdf,True\n",
+        encoding="utf-8",
+    )
+    manifest_path = run / "manifest.json"
+    manifest_path.write_text(
+        json.dumps(
+            {
+                "run_id": "run-1",
+                "errors": [],
+                "downloads": downloads,
+                "lineage": {"domain_dir": str(domain), "review_index_csv": str(review)},
+                "stage_summaries": {
+                    "operator_view": {},
+                    "acceptance_metrics": {
+                        "unknown_target_discovery": {
+                            "targets": [
+                                {
+                                    "target_index": 0,
+                                    "target_id": "target-1",
+                                    "target_label": "Example target",
+                                    "source_status": "pending",
+                                    "pending_reasons": ["download_provider"],
+                                }
+                            ]
+                        }
+                    },
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    lines = operator_view.render_operator_view(manifest_path).splitlines()
+
+    expected = {
+        "kept.pdf": ("manual keep", "original bytes available", "ledger row kept.pdf"),
+        "rejected.pdf": ("manual reject", "original bytes available", "ledger row rejected.pdf"),
+        "pruned-reject.pdf": (
+            "manual reject",
+            "original bytes unavailable",
+            "ledger row pruned-reject.pdf",
+        ),
+        "unverifiable.pdf": (
+            "ungrounded quote",
+            "original bytes unavailable",
+            "ledger row unverifiable.pdf",
+        ),
+        "held.pdf": ("password required", "original bytes unavailable", "ledger row held.pdf"),
+        "scan.pdf": ("no extractable text", "original bytes unavailable", "manifest downloads[5]"),
+        "busy": ("HTTP 503", "original bytes unavailable", "manifest downloads[6]"),
+        "gone": ("HTTP 404", "original bytes unavailable", "manifest downloads[7]"),
+    }
+    for name, parts in expected.items():
+        matches = [line for line in lines if line.endswith(parts[-1])]
+        assert len(matches) == 1, (name, lines)
+        assert f"https://source.test/{name}" in matches[0]
+        assert all(part in matches[0] for part in parts), matches[0]
+    assert "Manual overrides: 3" in lines
+    assert "Outstanding exceptions: 5" in lines
+    assert "- Example target: download_provider" in lines
+    assert not any("routine.pdf" in line for line in lines)
+    assert "Routine source mirrors grouped: 1" in lines
+    assert not any("human rejects grouped" in line for line in lines)
+    assert review.read_bytes() == review_before
+
+
 def test_stream_failure_does_not_leave_final_document(monkeypatch, tmp_path):
     """Interrupted downloads cannot leave partial files for later discovery."""
 

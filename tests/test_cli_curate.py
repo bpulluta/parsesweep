@@ -136,6 +136,39 @@ def test_curate_shows_read_only_source_field_view_and_pathless_failure(tmp_path)
     assert review.read_bytes() == review_before
 
 
+def test_curate_view_lists_a_human_reject_with_its_ledger_row(tmp_path):
+    run, document, index, review = _curation_fixture(tmp_path)
+    fields = ["run_id", "relative_path", "path", "status", "url", "review_selected"]
+    index.write_text(
+        csv_content(
+            fields,
+            [
+                {
+                    "run_id": "fixture",
+                    "relative_path": "report.pdf",
+                    "path": str(document),
+                    "status": "downloaded",
+                    "url": "https://agency.gov/report.pdf",
+                    "review_selected": "True",
+                }
+            ],
+        )
+    )
+    review.write_text(
+        csv_content(
+            ["relative_path", "human_decision"],
+            [{"relative_path": "report.pdf", "human_decision": "reject"}],
+        )
+    )
+
+    result = CliRunner().invoke(cli, ["curate", "--run", str(run)])
+
+    assert result.exit_code == 0, result.output
+    assert "Manual overrides: 1" in result.output
+    [line] = [line for line in result.output.splitlines() if line.endswith("ledger row report.pdf")]
+    assert "manual reject" in line and "original bytes available" in line
+
+
 def _write_manifest_and_index(run: Path, records: list[dict], *, flat=False):
     index = run / ("run-download_index.csv" if flat else "download_index.csv")
     review = run / "ledger.csv"
