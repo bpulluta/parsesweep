@@ -643,7 +643,14 @@ full and adds the parts they refer to elsewhere in the document, such as
 with the added pages until nothing new is referenced. `max_selected_pages` caps
 the total; the final selected pages are still read, so what they refer to is
 reported as omitted. Relevant pages it leaves out are logged as a warning and
-recorded in the record's `coverage.omitted_page_ranges`. The extracted text
+recorded in the record's `coverage.omitted_page_ranges`. A selected page that
+turns out `unreadable` (see **PDF page representation** under
+[Runs, reuse and exit codes](#runs-reuse-and-exit-codes)) is treated the same way once another
+selected page was read: the record warns `Page targeting left out unreadable
+pages N`, lists the page in `omitted_page_ranges` (or, when `input_mode` sent
+its image, in `image_only_pages` only) and is not `parser_partial`, so it is
+reused. Manual ranges keep such a record `parser_partial`, as does a selection
+with no readable page. The extracted text
 marks each skipped stretch with `[Omitted pages: 28-67]`. Pages naming the
 target in a repeated header or footer count once toward the mandatory identity
 pages (the earliest occurrence is kept); pages naming it in the body all stay.
@@ -765,10 +772,12 @@ Only the pages in scope are rendered; nothing is cropped or dropped to fit.
   A document with no readable text at all proceeds on images instead of
   failing, once its scope is set (see [Page selection](#page-selection)).
 - **Re-run cost.** A record with unreadable pages is `parser_partial` and is
-  never reused, even when images covered those pages. A domain that sets `auto`
-  or `vision` therefore pays again, including image input, on every re-run of
-  a document with unreadable pages. There is no switch to accept such a record
-  as final.
+  never reused, even when images covered those pages, unless automatic page
+  targeting selected them alongside a readable page (see
+  [Page selection](#page-selection)). A domain that sets `auto` or `vision`
+  therefore pays again, including image input, on every re-run of a whole
+  document or manual range with unreadable pages. There is no switch to accept
+  such a record as final.
 - `vision` attaches every non-blank selected page, alongside its text. Use page
   targeting or ranges; an unscoped long PDF is held by a known context window.
 - The route must be known to accept images (LiteLLM's pinned catalog,
@@ -1255,7 +1264,9 @@ counts as covered); decorative images such as logos do not change that. A
 raster page that OCR cannot read (or when OCR is unavailable) is `unreadable`.
 Only `native`, `ocr` and `blank` pages count as `extracted_pages`, so an
 unreadable selected page makes the record's coverage `parser_partial` with a
-warning instead of being certified as extracted. Selecting only unreadable
+warning instead of being certified as extracted, except under automatic page
+targeting with another page read (see [Page selection](#page-selection)).
+Selecting only unreadable
 pages retains that warning even if they have readable captions. The text-only
 fallback runs when the primary parser could not inspect any pages, not when
 it inspected them and found missing evidence. The per-page status is in the

@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed (an unreadable page chosen by automatic page targeting no longer blocks reuse)
+- Automatic page targeting can select a page no parser can read, such as a
+  section title slide drawn as an image. Such a record was `parser_partial`, so
+  it was never reused and its document was extracted again (paid) on every run.
+  When automatic targeting chose the pages and at least one other selected page
+  was read, such a page is now reported like a page the `max_selected_pages`
+  cap left out: the record warns `Page targeting left out unreadable pages N`,
+  lists it in `coverage.omitted_page_ranges` (or, if `input_mode` sent its image,
+  only in `image_only_pages`), is not `parser_partial` and is reused.
+  `unreadable_pages` still names it. Manual ranges, whole documents and
+  selections with no readable page are unchanged and stay `parser_partial`.
+- Cost and cache impact: no prompt, version or fingerprint changes. Records that
+  were reusable stay reused. A `parser_partial` record this now covers was never
+  reused, so it is extracted once more on the next run and reused afterwards.
+
 ### Fixed (page-locator empty or non-JSON answers get one feedback generation)
 - An empty page-locator answer, or one that was not a JSON object, ended that
   locate or reference pass. The document was then extracted from the pages found

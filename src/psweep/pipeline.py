@@ -1200,6 +1200,7 @@ def _extract_one_document(
                 parser_scope=parser_scope,
                 targeting_incomplete=doc_path in plan.get("targeting_incomplete", ()),
                 visual_pages=pages,
+                auto_targeted=_plan_targeted(plan, doc_path),
             )
             if anchors:
                 result.off_candidate_items = _keep_roster_items(result.data, array, roster, anchors)
