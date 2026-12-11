@@ -174,6 +174,7 @@ class Reconciler:
                 self.model,
                 models=self.inputs.get("models"),
                 llm_config=self.inputs.get("llm_config"),
+                context_windows=self.inputs.get("model_context_windows"),
             )
         return self._worker.client
 

@@ -459,3 +459,45 @@ class TestCurrentTargets:
         _index(documents, rows)
         plan = _prepare_extraction(_inputs(tmp_path, config, documents))
         assert plan["subject_phrases"] is None
+
+    @pytest.mark.parametrize(
+        ("windows", "sends", "incomplete"),
+        [
+            (None, 1, None),
+            ({"gpt-locator": 1}, 0, "the locator model returned no valid section selection"),
+        ],
+    )
+    def test_configured_context_window_reaches_the_locator_client(
+        self, domain, tmp_path, monkeypatch, windows, sends, incomplete
+    ):
+        from types import SimpleNamespace
+
+        from psweep.pipeline import _capture_input, _prepare_extraction, _target_extraction_inputs
+
+        config, rows, documents = domain
+        config["extraction"]["pages"]["auto_locate"]["trigger_chars"] = 1
+        if windows:
+            config["model_context_windows"] = windows
+        _index(documents, rows)
+        monkeypatch.setattr(
+            "psweep.utils.config.get_config",
+            lambda: SimpleNamespace(llm_config={"provider": "openai", "api_key": "fixture"}),
+        )
+        sent = []
+
+        def completion(**params):
+            sent.append(params)
+            message = SimpleNamespace(content='{"relevant_sections": [1]}', refusal=None)
+            return SimpleNamespace(
+                choices=[SimpleNamespace(finish_reason="stop", message=message)],
+                usage=SimpleNamespace(prompt_tokens=10, completion_tokens=5),
+            )
+
+        monkeypatch.setattr("psweep.extraction.llm_client.completion", completion)
+        plan = _prepare_extraction(_inputs(tmp_path, config, documents))
+        _, _, _, target = _target_extraction_inputs(plan)
+        doc = documents / "a.txt"
+        with _capture_input(doc, plan) as source:
+            target(source)
+        assert len(sent) == sends
+        assert plan["targeting_incomplete"].get(doc) == incomplete

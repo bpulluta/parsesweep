@@ -52,7 +52,7 @@ pixi run psweep discover --config config/<domain>/run.yaml --show-effective-conf
 | `domain` | required | Names the run; every output is derived under `outputs/<domain>/`. `--domain KEY` on `discover`, `extract`, `compile`, `validate` and `run` replaces it for that invocation (`--show-effective-config` shows `domain ... (cli)`). `run --domain` forwards it to every stage. Explicit `PATH`/`--output` still win. `curate` and `gc` take the same key as their positional argument. |
 | `schema` | `schema.json` beside the config | Extraction schema path. |
 | `models` | — | Alias → model-name map. Stages reference aliases (`primary`, `secondary`, …) so a model is changed in one place. |
-| `model_context_windows` | — | Model name → input window in tokens (positive integer) for models the runtime does not know. See [LLM calls](#llm-calls). |
+| `model_context_windows` | — | Model name → input window in tokens (positive integer) for models the runtime does not know. Applies to every LLM stage except audio transcription. Changing it re-extracts every document (paid) but does not invalidate discovery. See [LLM calls](#llm-calls). |
 | `reasoning_models` | — | Model names to treat as reasoning models (sent without `temperature`; JSON mode stays on). |
 | `discovery` | — | [Discovery](#discovery). |
 | `extraction` | — | [Extraction](#extraction). |
@@ -685,13 +685,17 @@ logged.
 #### Request admission
 
 Every request is measured as sent (messages, response schema, images) before a
-physical attempt, and nothing is sent or metered when it is refused. All callers
-are checked against `model_context_windows`. Extraction and locator requests are
-also checked against the pinned catalog and capped at the route's output limit
-(see [Units](#units-limits-and-unknowns)); discovery, reconciliation and audio
-transcription keep their own handling. A refusal is a failed document with
-`request_not_admitted` or `context_window_exceeded` and the prior record is
-left untouched. There is no fallback to another model.
+physical attempt, and nothing is sent or metered when it is refused. Text
+requests from every LLM stage (extraction, page and section location, discovery
+document review, reconciliation and the validation judge) are checked against
+`model_context_windows`; audio transcription is not. Extraction and locator
+requests are also checked against the pinned catalog and capped at the route's
+output limit (see [Units](#units-limits-and-unknowns)). A refused extraction is
+a failed document with `request_not_admitted` or `context_window_exceeded` and
+the prior record is left untouched. The other stages keep their own handling: a
+refused review is a retryable `context_window_exceeded` review failure, a
+refused reconciliation leaves its target unresolved, and a refused judge call
+leaves its items for retry. There is no fallback to another model.
 
 #### Schema contract: provider strict mode versus local validation
 
@@ -1179,7 +1183,9 @@ that target; changing a target's `urls` or rendered queries re-runs it.
 - A **complete** item makes no requests on the next run. Fully reused runs write
   an audit snapshot, not another `documents/` or `curated/` copy.
 - Extraction/page-locator model changes do not invalidate discovery. Only the
-  resolved model used by configured `document_review` affects its fingerprint.
+  resolved model used by configured `document_review` affects its fingerprint;
+  `model_context_windows` does not, because a review it refuses is never sent
+  and stays a retryable failure.
 - When acquisition settings or a target's inputs change, discovery re-evaluates
   that work but reuses matching URL/owner downloads from verified local bytes;
   it fetches only new, missing or changed documents. Classification and review

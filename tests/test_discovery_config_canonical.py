@@ -107,6 +107,26 @@ def test_canonical_config_resolves_request_fields(tmp_path: Path):
     assert resolved["_config_sources"]["max_depth"] == "config.discovery.crawl.max_depth"
 
 
+def test_context_windows_reach_the_request_without_changing_its_fingerprint(tmp_path: Path):
+    from psweep.discovery.engine import DiscoveryRequest
+    from psweep.discovery.publication import effective_discovery_fingerprint
+
+    def request(**extra):
+        path = tmp_path / "run.yaml"
+        config = {"discovery": {"queries": ["{name} manual"], "targets": [{"name": "Pump"}]}}
+        path.write_text(yaml.safe_dump({**config, **extra}), encoding="utf-8")
+        resolved = resolve_command_config(
+            command="discover",
+            cli_values={"domain": "manuals"},
+            config_data=load_runtime_config_file(path),
+        )
+        return DiscoveryRequest(**discovery_request_fields(resolved))
+
+    windowed = request(model_context_windows={"review-model": 64})
+    assert windowed.model_context_windows == {"review-model": 64}
+    assert effective_discovery_fingerprint(windowed) == effective_discovery_fingerprint(request())
+
+
 @pytest.mark.parametrize("run_suffix", [".yaml", ".yml", ".json"])
 @pytest.mark.parametrize(
     "section",

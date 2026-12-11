@@ -247,6 +247,9 @@ class DiscoveryRequest:
     # ``models:`` block. Acquire-side LLM stages (document review) resolve their
     # ``model`` tier reference against this map via ``extraction.llm_factory``.
     models: dict[str, object] | None = None
+    # Top-level ``model_context_windows`` ({model: prompt tokens}); review
+    # requests over a configured window fail before they are sent.
+    model_context_windows: dict[str, int] | None = None
     # Cache SerpApi results on disk so re-running acquire during tuning does not
     # re-pay for identical queries. TTL in minutes (0 = never expire).
     seeker_cache: bool = DEFAULT_SEARCH_CACHE
@@ -3870,6 +3873,7 @@ class DiscoveryEngine:
                 models=request.models,
                 classifier_keywords=classifier.get("nice_to_have_keywords"),
                 identity_fields=request.partition_by,
+                context_windows=request.model_context_windows,
                 attempt_budget=self._attempt_budget,
                 max_per_host_per_target=(
                     request.selection_max_per_host_per_target if request.fallback_queries else 0
@@ -4068,6 +4072,7 @@ class DiscoveryEngine:
                     "nice_to_have_keywords"
                 ),
                 identity_fields=request.partition_by,
+                context_windows=request.model_context_windows,
                 attempt_budget=self._attempt_budget,
                 max_per_host_per_target=request.selection_max_per_host_per_target,
             )
@@ -4227,6 +4232,7 @@ class DiscoveryEngine:
         classifier_keywords: list[str] | None = None,
         identity_fields: list[str] | None = None,
         *,
+        context_windows: dict[str, int] | None = None,
         attempt_budget: AttemptBudget | None = None,
         max_per_host_per_target: int = 0,
     ) -> tuple[list[dict[str, object]], list[str], dict[str, object]]:
@@ -4248,6 +4254,7 @@ class DiscoveryEngine:
             document_description=description,
             model=(str(review_cfg["model"]) if review_cfg.get("model") else None),
             models={str(k): str(v) for k, v in (models or {}).items()} or None,
+            context_windows=context_windows,
             keep_top=int(
                 review_cfg.get("keep_top", DEFAULT_REVIEW_KEEP_TOP) or DEFAULT_REVIEW_KEEP_TOP
             ),

@@ -405,3 +405,22 @@ def test_cached_decision_reproduces_support_without_new_calls(setup):
     again, _ = compiler().compile_from_directory(records)
     assert len(calls) == 1  # decision cache hit
     assert _cells(again)["answer"]["support"] == _cells(first)["answer"]["support"] == 1
+
+
+def test_reconciler_client_applies_the_configured_context_windows(setup, monkeypatch):
+    records, inputs, calls, write, compiler, *_ = setup
+    write("a", "A", "unit")
+    write("b", "B", "other")
+    from psweep.compilation import reconciliation
+
+    inputs["model_context_windows"] = {"fixture-model": 64}
+    windows = []
+    build = reconciliation.build_llm_client
+    monkeypatch.setattr(
+        reconciliation,
+        "build_llm_client",
+        lambda *a, **k: windows.append(k.get("context_windows")) or build(*a, **k),
+    )
+    compiler().compile_from_directory(records)
+    assert calls
+    assert windows == [{"fixture-model": 64}]

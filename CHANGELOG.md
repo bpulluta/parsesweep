@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed (`model_context_windows` applies to every LLM stage)
+- `model_context_windows` reached only the primary extraction client. The page
+  and section locators, discovery document review (including escalation),
+  reconciliation and the validation judge built their clients without it, so an
+  over-window request to a model the runtime does not know was sent and paid
+  for. Every stage now passes the run's windows to its client, and an
+  over-window request is refused before it is sent. Audio transcription is
+  unchanged: audio requests are not measured.
+- A review refused before sending is a retryable `context_window_exceeded`
+  failure and is no longer marked as having unknown usage.
+- Cache impact: none for configs without `model_context_windows` (no shipped
+  config sets it). The key is excluded from the discovery completion
+  fingerprint, so changing it does not re-run discovery. Locator page
+  selections, review grades, judge and reconciliation caches are unchanged.
+  Extraction records already included the key, as before.
+
 ### Fixed (page-locator answer outcomes and non-object JSON answers)
 - Empty, non-JSON, truncated and refused page-locator answers were reported as
   `request failed`, because the locator did not ask the LLM client to classify

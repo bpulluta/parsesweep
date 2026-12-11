@@ -163,6 +163,7 @@ class _BaseLocator:
         models: dict[str, str] | None = None,
         default_model: str | None = None,
         llm_config: dict | None = None,
+        context_windows: dict[str, int] | None = None,
         trigger_chars: int = DEFAULT_PAGE_TRIGGER_CHARS,
         keywords: list[str] | None = None,
         snippet_chars: int = 600,
@@ -174,6 +175,7 @@ class _BaseLocator:
         self._models = models
         self._default_model = default_model
         self._llm_config = llm_config
+        self._context_windows = context_windows
         self.trigger_chars = int(trigger_chars)
         self._snippet_chars = max(120, int(snippet_chars))
         if keywords is not None and (
@@ -295,6 +297,7 @@ class _BaseLocator:
                 models=self._models,
                 default_model=self._default_model,
                 llm_config=self._llm_config,
+                context_windows=self._context_windows,
             )
         return self._client
 
@@ -395,6 +398,7 @@ class PageLocator(_BaseLocator):
         models: dict[str, str] | None = None,
         default_model: str | None = None,
         llm_config: dict | None = None,
+        context_windows: dict[str, int] | None = None,
         trigger_chars: int = DEFAULT_PAGE_TRIGGER_CHARS,
         max_selected_pages: int = DEFAULT_MAX_SELECTED_PAGES,
         keywords: list[str] | None = None,
@@ -409,6 +413,7 @@ class PageLocator(_BaseLocator):
             models=models,
             default_model=default_model,
             llm_config=llm_config,
+            context_windows=context_windows,
             trigger_chars=trigger_chars,
             keywords=keywords,
             snippet_chars=snippet_chars,

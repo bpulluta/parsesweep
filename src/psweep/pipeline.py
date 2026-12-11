@@ -1291,6 +1291,7 @@ def _target_extraction_inputs(plan: dict):
                 "models": inputs.get("models"),
                 "default_model": llm["model"],
                 "llm_config": (inputs.get("llm_config") if targeting.get("model") else llm),
+                "context_windows": inputs.get("model_context_windows"),
                 "keywords": targeting.get("keywords"),
                 "trigger_chars": _targeting_trigger(inputs),
             }

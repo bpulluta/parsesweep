@@ -232,7 +232,11 @@ def _run(ctx: dict, config_path: Path, *, fresh: bool, notify: Notify) -> dict:
         judge_model = judge_identity(settings["judge"], models=models)
         judge_fn = partial(
             judge_items,
-            client=build_llm_client(settings["judge"], models=models),
+            client=build_llm_client(
+                settings["judge"],
+                models=models,
+                context_windows=ctx["cfg"].get("model_context_windows"),
+            ),
             cache_path=validated / ".judge_cache.jsonl",
             workers=ctx["extract"].get("max_concurrent") or DEFAULT_MAX_CONCURRENT,
         )
