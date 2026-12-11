@@ -414,8 +414,7 @@ def test_code_hosting_retry_respects_coverage_goal_without_changing_legacy_mode(
         "document_description": "Evidence for {label}",
         "keep_top": 4,
         "coverage": {
-            label: f"Evidence for {label}"
-            for label in ("online", "instant", "structural", "electrical")
+            label: f"Evidence for {label}" for label in ("status", "scope", "date", "cost")
         },
     }
     if goal is not None:
@@ -430,7 +429,7 @@ def test_code_hosting_retry_respects_coverage_goal_without_changing_legacy_mode(
             "review_evidence": {
                 "coverage": {
                     label: {"quote": "Verified source passage"}
-                    for label in ("online", "instant", "structural")
+                    for label in ("status", "scope", "date")
                 }
             },
         },
@@ -445,7 +444,7 @@ def test_code_hosting_retry_respects_coverage_goal_without_changing_legacy_mode(
         download_records=records,
         notes=[],
         documents_dir=tmp_path,
-        classifier_keywords=["solar"],
+        classifier_keywords=["requirements"],
     )
 
     assert len(queries) == expected_queries
@@ -465,14 +464,11 @@ def test_js_shell_retry_skips_target_after_coverage_goal_is_met(monkeypatch, tmp
         "resolve_digger_connector",
         record_resolve,
     )
-    coverage = {
-        label: f"Evidence for {label}"
-        for label in ("online", "instant", "structural", "electrical")
-    }
+    coverage = {label: f"Evidence for {label}" for label in ("status", "scope", "date", "cost")}
     request = _base_request(
         link_prioritization_domain_scores={"municode.com": 1.0},
         browser_escalation=True,
-        document_classifier={"nice_to_have_keywords": ["solar"]},
+        document_classifier={"nice_to_have_keywords": ["requirements"]},
         document_review={
             "document_description": "Evidence for {label}",
             "keep_top": 4,
@@ -489,8 +485,7 @@ def test_js_shell_retry_skips_target_after_coverage_goal_is_met(monkeypatch, tmp
         "target_id": "target-1",
         "review_evidence": {
             "coverage": {
-                label: {"quote": "Verified source passage"}
-                for label in ("online", "instant", "structural")
+                label: {"quote": "Verified source passage"} for label in ("status", "scope", "date")
             }
         },
     }

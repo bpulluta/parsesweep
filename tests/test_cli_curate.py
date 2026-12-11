@@ -71,25 +71,19 @@ def test_curate_shows_read_only_source_field_view_and_pathless_failure(tmp_path)
     manifest = json.loads(manifest_path.read_text())
     manifest["run_id"] = "fixture"
     manifest["downloads"][0].update(
-        target_id="san-diego",
-        target_label="San Diego",
-        target_metadata={"ahj_name": "San Diego", "state": "CA"},
+        target_id="target-1",
+        target_label="Example target",
         review_is_primary=True,
-        review_evidence={
-            "coverage": {
-                "online_instant_permitting_available": {"quote": "Self-issued with no plan review."}
-            }
-        },
+        review_evidence={"coverage": {"status": {"quote": "Currently active."}}},
         curated_selected=True,
-        source_url="https://agency.gov/bulletin-301",
+        source_url="https://source.test/report",
     )
     manifest["downloads"].append(
         {
             "status": "failed",
-            "target_id": "san-diego",
-            "target_label": "San Diego",
-            "target_metadata": {"ahj_name": "San Diego", "state": "CA"},
-            "url": "https://agency.gov/unavailable",
+            "target_id": "target-1",
+            "target_label": "Example target",
+            "url": "https://source.test/unavailable",
             "source": "serpapi_google",
             "error": "connection refused",
             "curated_selected": False,
@@ -97,10 +91,8 @@ def test_curate_shows_read_only_source_field_view_and_pathless_failure(tmp_path)
     )
     manifest["stage_summaries"] = {
         "operator_view": {
-            "coverage_fields": ["online_instant_permitting_available"],
-            "coverage_descriptions": {
-                "online_instant_permitting_available": "Operating instant pathway"
-            },
+            "coverage_fields": ["status"],
+            "coverage_descriptions": {"status": "Current status"},
             "coverage_goal": 0.75,
         }
     }
@@ -120,11 +112,11 @@ def test_curate_shows_read_only_source_field_view_and_pathless_failure(tmp_path)
             [
                 {
                     "run_id": "fixture",
-                    "target_id": "san-diego",
+                    "target_id": "target-1",
                     "relative_path": "report.pdf",
                     "path": str(document),
                     "status": "downloaded",
-                    "url": "https://agency.gov/bulletin-301",
+                    "url": "https://source.test/report",
                     "review_selected": "True",
                     "curated_selected": "True",
                 }
@@ -136,11 +128,10 @@ def test_curate_shows_read_only_source_field_view_and_pathless_failure(tmp_path)
 
     assert result.exit_code == 0, result.output
     assert "read-only" in result.output.lower()
-    assert "San Diego" in result.output
-    assert "online_instant_permitting_available" in result.output
-    assert "Self-issued with no plan review." in result.output
+    assert "Example target · status" in result.output
+    assert "Currently active." in result.output
     assert "1/1 — goal met" in result.output
-    assert "https://agency.gov/unavailable" in result.output
+    assert "https://source.test/unavailable" in result.output
     assert str(review) in result.output
     assert review.read_bytes() == review_before
 

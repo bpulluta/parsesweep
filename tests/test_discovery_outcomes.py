@@ -112,15 +112,15 @@ def test_discover_prints_read_only_operator_view_after_publication(monkeypatch, 
             {
                 "run_id": "run-1",
                 "target_id": "target-1",
-                "target_label": "San Diego",
+                "target_label": "Example target",
                 "relative_path": "report.pdf",
-                "url": "https://agency.gov/bulletin-301",
+                "url": "https://source.test/report",
                 "review_is_primary": "True",
                 "review_evidence": json.dumps(
                     {
                         "coverage": {
-                            "instant": {
-                                "quote": "Self-issued with no plan review.",
+                            "status": {
+                                "quote": "Currently active.",
                                 "page": 2,
                             }
                         }
@@ -145,8 +145,8 @@ def test_discover_prints_read_only_operator_view_after_publication(monkeypatch, 
                 "stage_summaries": {
                     "downloads": {"downloaded": 1, "total": 1, "reused": 0},
                     "operator_view": {
-                        "coverage_fields": ["instant"],
-                        "coverage_descriptions": {"instant": "Operating issuance"},
+                        "coverage_fields": ["status"],
+                        "coverage_descriptions": {"status": "Current status"},
                         "coverage_goal": 0.75,
                     },
                 },
@@ -175,7 +175,7 @@ def test_discover_prints_read_only_operator_view_after_publication(monkeypatch, 
 
     assert result.exit_code == 0, result.output
     assert "Read-only operator view" in result.output
-    assert "Self-issued with no plan review." in result.output
+    assert "Currently active." in result.output
     assert "1/1 — goal met" in result.output
     assert str(review) in result.output
 
@@ -193,12 +193,9 @@ def test_operator_view_projects_many_targets_and_reads_carried_contract_once(
     review = current / "review.csv"
     review.write_text("relative_path,human_decision\n", encoding="utf-8")
     contract = {
-        "coverage_fields": ["online", "instant", "structural", "electrical"],
+        "coverage_fields": ["status", "scope", "date", "cost"],
         "coverage_descriptions": {
-            "online": "online submission",
-            "instant": "instant issuance",
-            "structural": "structural seal",
-            "electrical": "electrician requirement",
+            field: field.title() for field in ("status", "scope", "date", "cost")
         },
         "coverage_goal": 0.75,
     }

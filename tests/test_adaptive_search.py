@@ -182,15 +182,15 @@ def test_coverage_goal_stops_fallback_without_changing_selected_sources(harness)
     initial = "https://sources.test/initial.pdf"
     fallback = "https://sources.test/fallback.pdf"
     responses.update({"initial Target": [initial], "fallback Target": [fallback]})
-    labels = {"online", "instant", "structural", "electrical"}
-    decisions[initial] = {"grade": 4, "coverage": sorted(labels)[:3]}
-    decisions[fallback] = {"grade": 4, "coverage": ["electrical"]}
+    labels = ["status", "scope", "date", "cost"]
+    decisions[initial] = {"grade": 4, "coverage": labels[:3]}
+    decisions[fallback] = {"grade": 4, "coverage": labels[3:]}
     req = request(
         selection_primary_per_target=4,
         document_review={
             "document_description": "Evidence for {label}",
             "keep_top": 4,
-            "coverage": {label: f"Evidence for {label}" for label in sorted(labels)},
+            "coverage": {label: f"Evidence for {label}" for label in labels},
             "coverage_goal": 0.75,
             "deduplicate_redundant": False,
         },
@@ -204,12 +204,12 @@ def test_coverage_goal_stops_fallback_without_changing_selected_sources(harness)
     target_metrics = metrics["targets"][0]
 
     assert selected(result) == [initial]
-    assert set(record["review_evidence"]["coverage"]) == set(sorted(labels)[:3])
+    assert set(record["review_evidence"]["coverage"]) == set(labels[:3])
     assert queries == ["initial Target"]
     assert fetched == [initial]
     assert grades == {initial: 1}
     assert target_metrics["source_status"] == "goal_met"
-    assert target_metrics["missing_coverage"] == [sorted(labels)[3]]
+    assert target_metrics["missing_coverage"] == labels[3:]
     assert payload(result)["stage_summaries"]["fallback"]["pending_targets"] == 0
 
 
@@ -218,7 +218,7 @@ def test_coverage_goal_allows_one_fallback_below_three_of_four(harness):
     initial = "https://sources.test/initial.pdf"
     fallback = "https://sources.test/fallback.pdf"
     responses.update({"initial Target": [initial], "fallback Target": [fallback]})
-    labels = ["online", "instant", "structural", "electrical"]
+    labels = ["status", "scope", "date", "cost"]
     decisions[initial] = {"grade": 4, "coverage": labels[:2]}
     decisions[fallback] = {"grade": 4, "coverage": [labels[2]]}
     req = request(
@@ -252,7 +252,7 @@ def test_coverage_goal_changes_acquisition_not_selection_for_same_candidates(har
     responses, queries, fetched, grades, decisions, _failures = harness
     initial = "https://sources.test/initial.pdf"
     responses.update({"initial Target": [initial], "fallback Target": []})
-    labels = ["online", "instant", "structural", "electrical"]
+    labels = ["status", "scope", "date", "cost"]
     decisions[initial] = {"grade": 4, "coverage": labels[:3]}
     coverage = {label: f"Evidence for {label}" for label in labels}
     base_review = {
@@ -300,32 +300,25 @@ def test_coverage_goal_uses_exact_fraction(field_count, covered_count, goal, exp
     assert coverage_goal_met(labels, coverage, goal) is expected
 
 
-def test_gated_eligibility_evidence_is_not_coverage_goal_credit():
-    coverage = {
-        label: f"Evidence for {label}"
-        for label in ("online", "instant", "structural", "electrical")
+def test_same_primary_meets_only_the_configured_coverage_contract():
+    record = {
+        "status": "downloaded",
+        "review_selected": True,
+        "review_is_primary": True,
+        "review_evidence": {
+            "coverage": {"status": {"quote": "Active."}, "date": {"quote": "Since 2020."}}
+        },
     }
-    records = [
-        {
-            "status": "downloaded",
-            "review_selected": True,
-            "review_is_primary": True,
-            "review_evidence": {
-                "coverage": {},
-                "eligibility": {
-                    "storage": {"quote": "Battery storage is accepted."},
-                    "main_panel": {"quote": "Panel upgrades are accepted."},
-                },
-            },
-        }
-    ]
-
-    assert not target_has_sufficient_evidence(
-        records,
-        keep_top=1,
-        coverage=coverage,
-        coverage_goal=0.75,
-    )
+    for fields, expected in [(("status", "date"), True), (("status", "cost"), False)]:
+        assert (
+            target_has_sufficient_evidence(
+                [record, record],
+                keep_top=4,
+                coverage=dict.fromkeys(fields, "Evidence"),
+                coverage_goal=1,
+            )
+            is expected
+        )
 
 
 @pytest.mark.parametrize(

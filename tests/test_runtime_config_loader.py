@@ -245,8 +245,8 @@ discovery:
   document_review:
     document_description: Evidence for {label}
     coverage:
-      online: Online permit application
-      instant: Operating instant issuance
+      status: Current status
+      date: Effective date
     coverage_goal: 0.75
 """,
         encoding="utf-8",
@@ -269,7 +269,7 @@ def test_coverage_goal_rejects_malformed_values(tmp_path: Path, value: str):
 discovery:
   document_review:
     document_description: Evidence for {{label}}
-    coverage: {{online: Online submission}}
+    coverage: {{status: Current status}}
     coverage_goal: {value}
 """,
         encoding="utf-8",
