@@ -41,7 +41,7 @@ def _total_usage(spent: list[dict[str, Any] | None]) -> dict[str, Any] | None:
     }
 
 
-def _feedback(failure: Exception, answer: Any, validator) -> list[dict[str, str]]:
+def feedback_turns(failure: Exception, answer: Any, validator) -> list[dict[str, str]]:
     """Follow-up turns for one feedback generation against the unchanged request."""
     if isinstance(failure, SchemaValidationError):
         problems = "\n".join(
@@ -281,7 +281,7 @@ class DocumentExtractor:
                     if (total := _total_usage(spent)) is not None:
                         exc.usage = total
                     raise
-                follow_up = _feedback(exc, answer, validator)
+                follow_up = feedback_turns(exc, answer, validator)
         raise AssertionError("unreachable")  # pragma: no cover
 
     @staticmethod

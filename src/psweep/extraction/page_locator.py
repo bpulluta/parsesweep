@@ -51,6 +51,7 @@ from psweep.utils.page_range import (
 )
 from psweep.exceptions import APIKeyError, ResponseOutcomeError
 from . import pdf_utils
+from .document_extractor import feedback_turns
 from .request_policy import RequestNotAdmittedError
 from .llm_factory import resolve_llm_kwargs
 from .provenance import SourceContext, prepend_source_context
@@ -482,32 +483,41 @@ class PageLocator(_BaseLocator):
         """Return valid answer ranges, clamping only ranges that overlap the document.
 
         An empty list is a valid "none". ``None`` means the request or answer
-        failed; ``_last_range_failure`` keeps the bounded reason.
+        failed; ``_last_range_failure`` keeps the bounded reason. An empty or
+        non-JSON answer gets the same single feedback generation as primary
+        extraction; truncation, refusal and request failures are never re-asked.
         """
         self._last_range_failure = None
-        try:
-            result = self._ensure_client().extract(
-                text=user_prompt,
-                schema=_LOCATE_SCHEMA,
-                system_prompt=system,
-                user_prompt=user_prompt,
-                suppress_errors=True,
-                admit=True,
-                strict_outcomes=True,
-            )
-        except RequestNotAdmittedError:
-            self._last_range_failure = "request_not_admitted"
-            raise
-        except APIKeyError:
-            raise
-        except ResponseOutcomeError as exc:
-            self._last_range_failure = exc.code
-            logger.debug("Page locator response rejected (%s)", exc.code)
-            return None
-        except Exception:  # noqa: BLE001 - fall back to no targeting
-            self._last_range_failure = "request_failed"
-            logger.debug("Page locator LLM request failed")
-            return None
+        follow_up = None
+        while True:
+            try:
+                result = self._ensure_client().extract(
+                    text=user_prompt,
+                    schema=_LOCATE_SCHEMA,
+                    system_prompt=system,
+                    user_prompt=user_prompt,
+                    suppress_errors=True,
+                    admit=True,
+                    strict_outcomes=True,
+                    **({"follow_up": follow_up} if follow_up else {}),
+                )
+                break
+            except RequestNotAdmittedError:
+                self._last_range_failure = "request_not_admitted"
+                raise
+            except APIKeyError:
+                raise
+            except ResponseOutcomeError as exc:
+                logger.debug("Page locator response rejected (%s)", exc.code)
+                if follow_up is None and exc.repairable:
+                    follow_up = feedback_turns(exc, None, None)
+                    continue
+                self._last_range_failure = exc.code
+                return None
+            except Exception:  # noqa: BLE001 - fall back to no targeting
+                self._last_range_failure = "request_failed"
+                logger.debug("Page locator LLM request failed")
+                return None
 
         data = result["data"]
         if "ranges" not in data:

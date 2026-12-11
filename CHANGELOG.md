@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed (page-locator empty or non-JSON answers get one feedback generation)
+- An empty page-locator answer, or one that was not a JSON object, ended that
+  locate or reference pass. The document was then extracted from the pages found
+  so far with `targeting_incomplete`, was never reused, and was located again
+  (paid) on the next run. Primary extraction already asks once more for such
+  answers with a feedback message; the page locator now sends the same message,
+  at most once per locator request. Truncated or refused answers and failed or
+  non-admitted requests are still never asked again. A second rejected answer
+  still fails the pass with the same reason.
+- Cost: at most one extra locator request per rejected answer. Cache impact:
+  none. Prompts, the locator version and all fingerprints are unchanged, so
+  existing page selections and records are reused. A repaired selection is
+  cached like any complete one.
+
 ### Fixed (unpriced models are no longer metered as free)
 - LiteLLM prices some model names missing from its pinned catalog (for example
   new reasoning-model names) at $0 instead of failing. Those calls were recorded

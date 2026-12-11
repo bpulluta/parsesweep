@@ -661,6 +661,9 @@ fails, the pages found so far are extracted with
 `coverage.targeting_incomplete` and a warning in the record; such a record
 is never reused, and the document is
 located again on the next run.
+An empty or non-JSON-object answer is asked again once with the same feedback
+primary extraction uses (see "Response outcomes and one schema-feedback
+generation" below); only a second such answer fails the pass.
 The bounded failure reason names an empty, non-JSON-object, truncated or
 refused answer, missing or malformed ranges, malformed bounds, an
 out-of-document range, a failed request or a request that was not admitted. A
@@ -738,8 +741,12 @@ retry count above, not a new setting) shared by the original generation,
 the feedback generation, transport retries and the temperature fallback. A
 feedback generation runs only if an attempt remains; the failed answer's cost
 stays in the failure's usage. Roster candidate windows are separate extraction
-requests and each has its own allowance. Locator, discovery, reconciliation and
-audio-transcription requests keep their own existing semantics.
+requests and each has its own allowance. A page-locator request whose answer is
+empty or not a JSON object gets the same single feedback generation (at most one
+extra request per locator request, outside this allowance); truncated or refused
+locator answers and failed requests are not asked again. Discovery,
+reconciliation and audio-transcription requests keep their own existing
+semantics.
 
 The prompt states that conversions or normalization happen only when a schema
 field description explicitly requires them, that unsupported conversions yield

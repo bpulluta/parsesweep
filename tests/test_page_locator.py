@@ -847,7 +847,9 @@ class TestStrictRangeAnswers:
         assert "secret" not in caplog.text
 
     @staticmethod
-    def _through_real_client(tmp_path, monkeypatch, answers, *, page="rates", **kwargs):
+    def _through_real_client(
+        tmp_path, monkeypatch, answers, *, page="rates", cached=False, **kwargs
+    ):
         """Locate through the real LLMClient; only the provider call is replaced."""
         source = tmp_path / "doc.pdf"
         source.write_bytes(b"fixture")
@@ -875,30 +877,39 @@ class TestStrictRangeAnswers:
         with capture_source(source) as captured:
             selection = locator.locate(captured)
         assert isinstance(locator._client, LLMClient)
-        assert not locator._cache_path(source).exists()
+        assert locator._cache_path(source).exists() is cached
         return locator, selection, sent
 
     @pytest.mark.parametrize("stage", ["locator", "reference"])
     @pytest.mark.parametrize(
-        ("answer", "reason"),
+        ("answer", "reason", "sends"),
         [
-            (_provider_answer(" \n "), "response was empty"),
-            (_provider_answer("No further references secret."), "response was not a JSON object"),
-            (_provider_answer("[1, 2]"), "response was not a JSON object"),
-            (_provider_answer('{"ranges": []}', finish="length"), "response was truncated"),
-            (_provider_answer('{"ranges": []}', finish="content_filter"), "response was refused"),
+            (_provider_answer(" \n "), "response was empty", 2),
+            (
+                _provider_answer("No further references secret."),
+                "response was not a JSON object",
+                2,
+            ),
+            (_provider_answer("[1, 2]"), "response was not a JSON object", 2),
+            (_provider_answer('{"ranges": []}', finish="length"), "response was truncated", 1),
+            (
+                _provider_answer('{"ranges": []}', finish="content_filter"),
+                "response was refused",
+                1,
+            ),
             (
                 litellm.BadRequestError(message="secret", model="m", llm_provider="openai"),
                 "request failed",
+                1,
             ),
         ],
     )
     def test_real_client_outcomes_reach_their_reasons(
-        self, tmp_path, monkeypatch, caplog, stage, answer, reason
+        self, tmp_path, monkeypatch, caplog, stage, answer, reason, sends
     ):
         caplog.set_level("DEBUG", logger="psweep")
         first = _provider_answer('{"ranges": [{"start": 1, "end": 1}]}')
-        answers = [answer] if stage == "locator" else [first, answer]
+        answers = [answer] * sends if stage == "locator" else [first, *[answer] * sends]
         locator, selection, sent = self._through_real_client(
             tmp_path, monkeypatch, answers, model="gemini-3.5-flash"
         )
@@ -906,6 +917,36 @@ class TestStrictRangeAnswers:
         assert selection == (None if stage == "locator" else PageSelection(((1, 1),)))
         assert len(sent) == len(answers)
         assert "secret" not in caplog.text
+
+    @pytest.mark.parametrize("stage", ["locator", "reference"])
+    @pytest.mark.parametrize(
+        "rejected",
+        [
+            " \n ",
+            'The cited schedule is on page 1:\n```json\n{"ranges": []}\n```',
+            "[1, 2]",
+        ],
+    )
+    def test_real_client_repairs_one_rejected_answer(
+        self, tmp_path, monkeypatch, caplog, stage, rejected
+    ):
+        caplog.set_level("DEBUG", logger="psweep")
+        located = _provider_answer('{"ranges": [{"start": 1, "end": 1}]}')
+        none = _provider_answer('{"ranges": []}')
+        bad = _provider_answer(rejected)
+        answers = [bad, located, none] if stage == "locator" else [located, bad, none]
+        locator, selection, sent = self._through_real_client(
+            tmp_path, monkeypatch, answers, model="gemini-3.5-flash", cached=True
+        )
+        assert locator.incomplete is None
+        assert selection == PageSelection(((1, 1),))
+        assert len(sent) == 3
+        repaired = 0 if stage == "locator" else 1
+        original, retry = sent[repaired]["messages"], sent[repaired + 1]["messages"]
+        assert retry[: len(original)] == original
+        assert [turn["role"] for turn in retry[len(original) :]] == ["user"]
+        assert retry[-1]["content"].startswith("Your previous answer was empty or not")
+        assert "cited schedule" not in retry[-1]["content"]
 
     @pytest.mark.parametrize("stage", ["locator", "reference"])
     def test_real_client_admission_failure_reaches_its_reason(self, tmp_path, monkeypatch, stage):
