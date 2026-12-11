@@ -380,7 +380,7 @@ def test_page_representation_version_invalidates_pdfs_only(run, monkeypatch):
     monkeypatch.setattr(pdf_utils, "_ocr_page", lambda page: "OCR text")
     assert _execute_extraction(_prepare_extraction(inputs)).successful == 2
     provider.reset_mock()
-    monkeypatch.setattr(pdf_utils, "PAGE_REPRESENTATION_VERSION", "pdf-pages-v2")
+    monkeypatch.setattr(pdf_utils, "PAGE_REPRESENTATION_VERSION", "test-changed-version")
     assert _execute_extraction(_prepare_extraction(inputs)).successful == 2
     assert provider.call_count == 1
 

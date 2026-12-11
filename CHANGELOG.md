@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed (scoped PDF coverage)
+- Selecting only unreadable raster pages no longer promotes their native
+  captions to complete evidence via the text-only fallback. The PDF
+  representation version changes: existing PDF extraction records and
+  automatic PDF page selections miss reuse once (paid when rerun); raw
+  OCR caches, non-PDF fingerprints, review prompts and validation rules
+  are unchanged.
+
 ### Added (coverage-goal recovery and read-only operator view)
 - Discovery can opt into `document_review.coverage_goal` to stop one bounded
   fallback stage once enough configured, verified primary-source labels are

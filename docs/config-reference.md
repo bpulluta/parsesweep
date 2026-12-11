@@ -1231,7 +1231,10 @@ counts as covered); decorative images such as logos do not change that. A
 raster page that OCR cannot read (or when OCR is unavailable) is `unreadable`.
 Only `native`, `ocr` and `blank` pages count as `extracted_pages`, so an
 unreadable selected page makes the record's coverage `parser_partial` with a
-warning instead of being certified as extracted. The per-page status is in the
+warning instead of being certified as extracted. Selecting only unreadable
+pages retains that warning even if they have readable captions. The text-only
+fallback runs when the primary parser could not inspect any pages, not when
+it inspected them and found missing evidence. The per-page status is in the
 extraction metadata under `pages` and keeps the original page numbers; the
 page locator's index OCRs raster pages too, so scans can be targeted.
 `ocr_corrections` apply only to OCR pages, each time the text is read.

@@ -44,7 +44,7 @@ REPRESENTED = frozenset({NATIVE, OCR, BLANK})
 OCR_PAGE_VERSION = "ocr-page-v1"
 # Names the per-page decision rules (native vs OCR vs blank vs unreadable) and the
 # joined page text; bump it when those rules change what a page contributes.
-PAGE_REPRESENTATION_VERSION = "pdf-pages-v1"
+PAGE_REPRESENTATION_VERSION = "pdf-pages-v2"
 RENDER_DPI = 144  # legible small print without oversized images
 _OCR_LOCK = threading.Lock()
 
@@ -370,7 +370,8 @@ def extract_text_from_pdf(
     text, meta = "", _scope_meta(None, [], [])
     if PYMUPDF_AVAILABLE:
         text, meta = _read_pymupdf(pdf_path, page_ranges, ocr_corrections, ocr_cache)
-    if not meta["extracted_pages"] and PYPDF_AVAILABLE and PdfReader is not None:
+    # A text-only fallback cannot overturn an inspected raster page's unreadable status.
+    if not meta["pages"] and PYPDF_AVAILABLE and PdfReader is not None:
         fallback_text, fallback_meta = _read_pypdf(pdf_path, page_ranges)
         if len(fallback_meta["extracted_pages"]) > len(meta["extracted_pages"]):
             text, meta = fallback_text, fallback_meta
