@@ -12,10 +12,12 @@ import pytest
 
 from dataclasses import replace
 
+from psweep.exceptions import ResponseOutcomeError
 from psweep.extraction.page_locator import PageLocator, PageSelection
 from psweep.extraction.prepared_document import capture_source
 from psweep.extraction.provenance import SourceContext
 from psweep.extraction import page_locator
+from psweep.extraction.request_policy import RequestNotAdmittedError
 from psweep.utils.page_range import page_numbers
 
 
@@ -515,6 +517,51 @@ class TestReferences:
         assert loc.incomplete
         assert not loc._cache_path(pdf).exists()
 
+    @pytest.mark.parametrize(
+        ("reply", "failure", "reason"),
+        [
+            ({}, None, "reference response was missing"),
+            (
+                {"data": {"ranges": [{"start": 2}]}},
+                None,
+                "reference response contained malformed range bounds",
+            ),
+            (
+                {"data": {"ranges": [{"start": 90, "end": 99}]}},
+                None,
+                "reference response contained a range outside the document",
+            ),
+            (None, RuntimeError("response body secret"), "reference request failed"),
+            (
+                None,
+                RequestNotAdmittedError("request details secret"),
+                "reference request was not admitted",
+            ),
+        ],
+    )
+    def test_reference_failure_reason_is_bounded(
+        self, tmp_path, monkeypatch, caplog, reply, failure, reason
+    ):
+        class Client:
+            def __init__(self):
+                self.calls = 0
+
+            def extract(self, **_kwargs):
+                self.calls += 1
+                if self.calls == 1:
+                    return {"data": {"ranges": [{"start": 10, "end": 10}]}}
+                if failure:
+                    raise failure
+                return reply
+
+        client = Client()
+        caplog.set_level("DEBUG", logger="psweep.extraction.page_locator")
+        pdf, locator, selection = self._locate(tmp_path, monkeypatch, client)
+        assert selection == PageSelection(((10, 10),))
+        assert locator.incomplete == reason
+        assert not locator._cache_path(pdf).exists()
+        assert "secret" not in caplog.text
+
     def test_outline_drops_running_headers_and_footers(self):
         pages = ["Head\nA one\nFoot", "Head\nB  two\nFoot", "Head\nC three\nFoot"]
         assert PageLocator._outline(pages) == "[page 1] A one\n[page 2] B two\n[page 3] C three"
@@ -734,6 +781,56 @@ class TestStrictRangeAnswers:
         with capture_source(source) as captured:
             assert locator.locate(captured) is None
         assert not locator.incomplete
+
+    @pytest.mark.parametrize(
+        ("reply", "failure", "reason"),
+        [
+            ({}, None, "locator response was missing"),
+            (
+                {"data": {"ranges": [{"start": 2}]}},
+                None,
+                "locator response contained malformed range bounds",
+            ),
+            (
+                {"data": {"ranges": [{"start": 90, "end": 99}]}},
+                None,
+                "locator response contained a range outside the document",
+            ),
+            (
+                None,
+                ResponseOutcomeError("provider returned no content", code="response_empty"),
+                "locator response was empty",
+            ),
+            (None, RuntimeError("response body secret"), "locator request failed"),
+            (
+                None,
+                RequestNotAdmittedError("request details secret"),
+                "locator request was not admitted",
+            ),
+        ],
+    )
+    def test_incomplete_reason_is_bounded_and_distinguishes_failure_types(
+        self, tmp_path, monkeypatch, caplog, reply, failure, reason
+    ):
+        source = tmp_path / "doc.pdf"
+        source.write_bytes(b"fixture")
+        locator = PageLocator("rates", trigger_chars=0, context_pages=0)
+
+        class Client:
+            def extract(self, **_kwargs):
+                if failure:
+                    raise failure
+                return reply
+
+        monkeypatch.setattr(locator, "_ensure_client", Client)
+        monkeypatch.setattr(
+            "psweep.extraction.pdf_utils.extract_pages_text", lambda _p, **_k: ["rates"]
+        )
+        caplog.set_level("DEBUG", logger="psweep.extraction.page_locator")
+        with capture_source(source) as captured:
+            assert locator.locate(captured) is None
+        assert locator.incomplete == reason
+        assert "secret" not in caplog.text
 
     def test_ordered_ranges_are_clamped_and_overlaps_normalized(self, tmp_path, monkeypatch):
         source = tmp_path / "doc.pdf"

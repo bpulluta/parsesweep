@@ -54,8 +54,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `2 pages name the target; pages.auto_locate.max_selected_pages is 1`. A document
   whose identity pages alone exceed `max_selected_pages` is held before the paid
   locator call, not after it.
+- Page-locator failures now distinguish missing responses, malformed bounds,
+  out-of-document ranges, request failures and request non-admission with bounded
+  reasons. An explicit empty range list remains a valid "no further references";
+  response and exception text is not logged.
 - No prompt, review cache key or locator version changes: existing grades, page
-  selections and records are reused. New crawls of a page no longer yield its chrome,
+  selections and records are reused; the new failure reasons do not change
+  extraction behavior or cache identity. New crawls of a page no longer yield its chrome,
   fragment and self-links; earlier downloads are left in place.
 
 ### Fixed (search redirects, crawl cap ranking, malformed review grades, line-numbered quotes)

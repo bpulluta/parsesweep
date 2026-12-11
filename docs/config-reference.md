@@ -651,13 +651,19 @@ A malformed page-range answer is rejected whole, not partly used.
 If the candidate index itself is too large for the locator's route, it is split
 in halves and the answers are combined, so every candidate is still shown; more
 than 8 index requests for one document, or one candidate that cannot be sent
-alone, holds the document.
+alone, holds the document. Ranges overlapping a document edge are clipped;
+malformed bounds and ranges wholly outside the document are rejected whole.
+An explicit `{"ranges": []}` means no section or further reference was found;
+a missing response is not treated as an empty result.
 
 Selections are cached in `.pages/` beside the document. If a reference pass
 fails, the pages found so far are extracted with
 `coverage.targeting_incomplete` and a warning in the record; such a record
 is never reused, and the document is
 located again on the next run.
+The bounded failure reason distinguishes missing response/ranges, malformed
+bounds, out-of-document ranges, request failure and request non-admission. It
+does not include source text, model output or exception details.
 With `save_discovered`, `extracted/discovered_page_ranges.csv` (the `pages.csv`
 columns, one row per range) lists the pages behind every current record, reused
 records included. Non-PDF selections are saved under `extracted/.sections/` as
