@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added (coverage-goal recovery and read-only operator view)
+- Discovery can opt into `document_review.coverage_goal` to stop one bounded
+  fallback stage once enough configured, verified primary-source labels are
+  selected. The goal changes recovery scheduling only; `keep_top` remains the
+  selection cap, missing labels stay visible and the default behavior is
+  unchanged. The setting changes the discovery completion fingerprint, so an
+  opted-in run can reacquire sources; unchanged grading inputs still reuse raw
+  review grades, with no prompt, review-cache-key or extraction-fingerprint
+  change.
+- Human `discover` and `curate` output now includes a read-only projection of
+  effective published sources, verified field quotes, coverage gaps and
+  outstanding exceptions, including pathless failures. The editable `review.csv`
+  remains the only decision ledger; quiet output and publication/retention
+  behavior are unchanged. The view links to the full manifest and index and can
+  be filtered with `--view-target`, `--view-field` or `--view-source`.
+
 ### Fixed (crawl chrome and fragment links, malformed links, targeting hold reasons)
 - Crawled links are compared without an in-page `#anchor`, so `page#main-content`,
   `page#comments` and other anchor variants are one link, and links back to the

@@ -11,6 +11,7 @@ import click
 
 from psweep.cli import commands
 from psweep.cli.ui import print_error
+from psweep.cli.operator_view import render_operator_view
 from psweep.config import (
     RuntimeConfigError,
     load_runtime_config_file,
@@ -274,6 +275,9 @@ def _resolve_run(target: str | None, config_path: str | None, run_dir_opt: str |
 @click.option("--quiet", is_flag=True, help="Minimal output")
 @click.option("--verbose", is_flag=True, help="Detailed output")
 @click.option("--debug", is_flag=True, help="Debug output with tracebacks")
+@click.option("--view-target", default=None, help="Filter the post-curation view by target")
+@click.option("--view-field", default=None, help="Filter the post-curation view by field ID")
+@click.option("--view-source", default=None, help="Filter the post-curation view by URL or path")
 def curate(
     target: str | None,
     config_path: str | None,
@@ -281,6 +285,9 @@ def curate(
     quiet: bool,
     verbose: bool,
     debug: bool,
+    view_target: str | None,
+    view_field: str | None,
+    view_source: str | None,
 ) -> None:
     """Publish human ledger edits to local and consolidated curation."""
     view = commands.begin_run("curate", quiet=quiet, verbose=verbose, debug=debug)
@@ -297,6 +304,18 @@ def curate(
     if view.is_quiet:
         click.echo(curated_dir.as_posix())
         return
+    try:
+        operator_view = render_operator_view(
+            run_dir / "manifest.json",
+            target=view_target,
+            field=view_field,
+            source=view_source,
+        )
+    except (OSError, ValueError, TypeError) as exc:
+        view.warning("Read-only operator view unavailable", str(exc))
+    else:
+        click.echo()
+        click.echo(operator_view)
     view.success(f"Curated {count} document(s)")
     view.summary(
         {

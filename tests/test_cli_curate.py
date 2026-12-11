@@ -64,6 +64,87 @@ def test_curate_command_with_run_dir_quiet(tmp_path: Path) -> None:
     assert (tmp_path / "domain/curated/example.txt").exists()
 
 
+def test_curate_shows_read_only_source_field_view_and_pathless_failure(tmp_path):
+    run, document, index, review = _curation_fixture(tmp_path)
+    review_before = review.read_bytes()
+    manifest_path = run / "manifest.json"
+    manifest = json.loads(manifest_path.read_text())
+    manifest["run_id"] = "fixture"
+    manifest["downloads"][0].update(
+        target_id="san-diego",
+        target_label="San Diego",
+        target_metadata={"ahj_name": "San Diego", "state": "CA"},
+        review_is_primary=True,
+        review_evidence={
+            "coverage": {
+                "online_instant_permitting_available": {"quote": "Self-issued with no plan review."}
+            }
+        },
+        curated_selected=True,
+        source_url="https://agency.gov/bulletin-301",
+    )
+    manifest["downloads"].append(
+        {
+            "status": "failed",
+            "target_id": "san-diego",
+            "target_label": "San Diego",
+            "target_metadata": {"ahj_name": "San Diego", "state": "CA"},
+            "url": "https://agency.gov/unavailable",
+            "source": "serpapi_google",
+            "error": "connection refused",
+            "curated_selected": False,
+        }
+    )
+    manifest["stage_summaries"] = {
+        "operator_view": {
+            "coverage_fields": ["online_instant_permitting_available"],
+            "coverage_descriptions": {
+                "online_instant_permitting_available": "Operating instant pathway"
+            },
+            "coverage_goal": 0.75,
+        }
+    }
+    manifest_path.write_text(json.dumps(manifest))
+    index.write_text(
+        csv_content(
+            [
+                "run_id",
+                "target_id",
+                "relative_path",
+                "path",
+                "status",
+                "url",
+                "review_selected",
+                "curated_selected",
+            ],
+            [
+                {
+                    "run_id": "fixture",
+                    "target_id": "san-diego",
+                    "relative_path": "report.pdf",
+                    "path": str(document),
+                    "status": "downloaded",
+                    "url": "https://agency.gov/bulletin-301",
+                    "review_selected": "True",
+                    "curated_selected": "True",
+                }
+            ],
+        )
+    )
+
+    result = CliRunner().invoke(cli, ["curate", "--run", str(run)])
+
+    assert result.exit_code == 0, result.output
+    assert "read-only" in result.output.lower()
+    assert "San Diego" in result.output
+    assert "online_instant_permitting_available" in result.output
+    assert "Self-issued with no plan review." in result.output
+    assert "1/1 — goal met" in result.output
+    assert "https://agency.gov/unavailable" in result.output
+    assert str(review) in result.output
+    assert review.read_bytes() == review_before
+
+
 def _write_manifest_and_index(run: Path, records: list[dict], *, flat=False):
     index = run / ("run-download_index.csv" if flat else "download_index.csv")
     review = run / "ledger.csv"

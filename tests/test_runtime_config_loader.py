@@ -234,6 +234,74 @@ discovery:
     assert loaded["discovery"]["policy"]["robots_mode"] == "warn"
 
 
+def test_coverage_goal_is_an_opt_in_discovery_sufficiency_rule(tmp_path: Path):
+    config_path = tmp_path / "run.yaml"
+    config_path.write_text(
+        """
+domain: pilot
+discovery:
+  targets:
+    - {label: One}
+  document_review:
+    document_description: Evidence for {label}
+    coverage:
+      online: Online permit application
+      instant: Operating instant issuance
+    coverage_goal: 0.75
+""",
+        encoding="utf-8",
+    )
+
+    resolved = resolve_command_config(
+        command="discover",
+        config_data=load_runtime_config_file(config_path),
+        cli_values={},
+    )
+
+    assert resolved["document_review"]["coverage_goal"] == 0.75
+
+
+@pytest.mark.parametrize("value", ["true", "0", "1.01", "null", "'0.75'", "9" * 1000])
+def test_coverage_goal_rejects_malformed_values(tmp_path: Path, value: str):
+    config_path = tmp_path / "run.yaml"
+    config_path.write_text(
+        f"""
+discovery:
+  document_review:
+    document_description: Evidence for {{label}}
+    coverage: {{online: Online submission}}
+    coverage_goal: {value}
+""",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(RuntimeConfigError, match="coverage_goal"):
+        load_runtime_config_file(config_path)
+
+
+@pytest.mark.parametrize(
+    ("review_block", "message"),
+    [
+        ("coverage_goal: 0.75\n", "document_description"),
+        (
+            "document_description: Evidence\n    coverage_goal: 0.75\n",
+            "coverage_goal requires nonempty coverage",
+        ),
+    ],
+)
+def test_coverage_goal_requires_description_and_coverage(
+    tmp_path: Path, review_block: str, message: str
+):
+    config_path = tmp_path / "run.yaml"
+    config_path.write_text(
+        "discovery:\n  document_review:\n    " + review_block,
+        encoding="utf-8",
+    )
+
+    with pytest.raises(RuntimeConfigError, match=message):
+        load_runtime_config_file(config_path)
+
+
 @pytest.mark.parametrize(
     ("discovery_block", "match"),
     [

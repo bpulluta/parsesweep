@@ -151,7 +151,7 @@ discovery:
 | `cache` | `true` | Successful results are cached under `outputs/<domain>/discovered/.serpapi_cache/`; a hit makes no live call; `--fresh` skips reads. Set `false` only when every run must be live; prefer `cache_ttl_minutes` for freshness. |
 | `cache_ttl_minutes` | `0` | Cache expiry; `0` never expires. |
 | `params` | — | Extra SerpApi parameters sent verbatim (`{engine: bing}`, `{tbm: nws}`); `q`, `num`, `api_key` are reserved. |
-| `fallback_queries` | absent/off | One additional set of target templates, only for targets below `document_review.keep_top` distinct automatically qualified sources. Requires `document_review.document_description`. |
+| `fallback_queries` | absent/off | One additional set of target templates, only for targets below the configured sufficiency rule: `keep_top` distinct qualified sources and all `coverage` labels by default, or `coverage_goal` when set. Requires `document_review.document_description`. |
 
 Leave Google's `udm` result filter unset: with it (`web` or `14`) SerpApi returns
 most organic links as opaque `www.google.com/goto` redirects, whose real site URL
@@ -317,9 +317,10 @@ Optional, paid LLM curation; it runs only when `document_description` is set.
 | `context_fields` | identity only | Extra roster metadata columns supplied as scope hints (e.g. organization, address). Names must exist; blank hint values are omitted. Does not change `partition_by` or target IDs. |
 | `model` | [default model](#environment-variables) | `models:` alias or model name. |
 | `escalate_model` | absent/off | One stronger semantic grading decision for grade-2 ambiguity or failed/malformed initial grading, subject to actual-attempt budgets. |
-| `keep_top` | `1` | Primary documents kept per target. |
+| `keep_top` | `1` | Maximum automatically selected primary documents per target. It is also the default minimum for fallback sufficiency when `coverage_goal` is absent. |
 | `prefer_newest` | `false` | For domains where only the latest edition is valid (e.g. tariffs). Grading also asks for the effective date, and among qualified primaries (grade 3-4) a document whose quoted date provably precedes another's is never chosen (a year or month spans the whole period). Undated documents are kept and ranked by grade, then provenance; a run note lists them. Each extra `keep_top` slot takes the next-newest edition, and comparative deduplication keeps the newest of proven-redundant copies. Requires `document_description`; rejected with `coverage`. Enabling it changes the grading prompt, so that domain's documents are graded again once. |
-| `coverage` | absent/off | Domain-defined label → evidence-description map. Descriptions support target templates. Verified labels guide complementary source selection and trigger fallback for missing coverage. Labels use letters/digits/`_`/`-`, starting with a letter. |
+| `coverage` | absent/off | Domain-defined label → evidence-description map. Descriptions support target templates. Verified labels guide complementary source selection and fallback sufficiency. Labels use letters/digits/`_`/`-`, starting with a letter. |
+| `coverage_goal` | absent/off | Optional finite number in `(0, 1]`; requires a nonempty `coverage` map and `document_description`. Recovery stops when the number of distinct configured labels on selected, qualified primary sources reaches this fraction of all configured labels. The denominator never shrinks for missing or unknown labels. It replaces the default fallback sufficiency check, not source selection: `keep_top` remains the selection cap, and missing labels remain visible. Exact decimal-rational comparison is used. Changing it changes the discovery completion fingerprint and can run acquisition again; unchanged review grades remain reusable because the grading inputs and raw-grade cache key do not change. |
 | `max_chars` | `12000` | Text sent per document. |
 | `keywords` | classifier keywords | Terms used to pick the excerpt sent for review. |
 | `deduplicate_redundant` | `true` | Drop copies whose review evidence (scope, claim kind, content quote, coverage) is identical. Deterministic; no LLM call. |

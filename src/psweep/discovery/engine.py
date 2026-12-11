@@ -35,6 +35,7 @@ from psweep.utils.error_taxonomy import (
 from .adaptive_search import (
     attempted_urls,
     covered_labels,
+    coverage_goal_met,
     distinct_accepted_count,
     eligible_targets,
     source_unique_records,
@@ -3488,10 +3489,16 @@ class DiscoveryEngine:
         doc_review = request.document_review or {}
         keep_top = int(doc_review.get("keep_top", DEFAULT_REVIEW_KEEP_TOP))
         coverage = doc_review.get("coverage")
+        coverage_goal = doc_review.get("coverage_goal")
 
         shell_urls: list[tuple[str, str, dict[str, object]]] = []
         for target_key, records in by_target.items():
-            if target_has_sufficient_evidence(records, keep_top=keep_top, coverage=coverage):
+            if target_has_sufficient_evidence(
+                records,
+                keep_top=keep_top,
+                coverage=coverage,
+                coverage_goal=coverage_goal,
+            ):
                 continue  # target already has sufficient curated docs
 
             for rec in records:
@@ -3672,10 +3679,16 @@ class DiscoveryEngine:
         doc_review = request.document_review or {}
         keep_top = int(doc_review.get("keep_top", DEFAULT_REVIEW_KEEP_TOP))
         coverage = doc_review.get("coverage")
+        coverage_goal = doc_review.get("coverage_goal")
 
         failed_targets: list[tuple[str, str, dict[str, object]]] = []
         for target_key, records in by_target.items():
-            if target_has_sufficient_evidence(records, keep_top=keep_top, coverage=coverage):
+            if target_has_sufficient_evidence(
+                records,
+                keep_top=keep_top,
+                coverage=coverage,
+                coverage_goal=coverage_goal,
+            ):
                 continue
 
             # Find code-hosting URLs for this target
@@ -3941,6 +3954,7 @@ class DiscoveryEngine:
             partition_by=request.partition_by,
             incomplete_keys=incomplete_keys,
             coverage=request.document_review.get("coverage"),
+            coverage_goal=request.document_review.get("coverage_goal"),
         )
         # A successful prior download may fill coverage while an interrupted
         # fallback query is still pending; finish that stage rather than forget it.
@@ -4075,10 +4089,20 @@ class DiscoveryEngine:
         summary["pending_targets"] = len(keys & self._fallback_pending)
         summary["completed_targets"] = len(keys - self._fallback_pending)
         coverage = set(request.document_review.get("coverage") or {})
+        coverage_config = request.document_review.get("coverage") or {}
+        coverage_goal = request.document_review.get("coverage_goal")
         summary["low_coverage_targets"] = sum(
-            distinct_accepted_count(grouped.get(key, []))
-            < int(request.document_review.get("keep_top", DEFAULT_REVIEW_KEEP_TOP))
-            or bool(coverage - covered_labels(grouped.get(key, [])))
+            not (
+                coverage_goal_met(
+                    covered_labels(grouped.get(key, [])), coverage_config, coverage_goal
+                )
+                if coverage_goal is not None
+                else (
+                    distinct_accepted_count(grouped.get(key, []))
+                    >= int(request.document_review.get("keep_top", DEFAULT_REVIEW_KEEP_TOP))
+                    and not bool(coverage - covered_labels(grouped.get(key, [])))
+                )
+            )
             for key in keys - self._fallback_pending
         )
         notes.append(
@@ -4107,12 +4131,15 @@ class DiscoveryEngine:
             return
         grouped = self._group_records_by_target(records)
         required = set(request.document_review.get("coverage") or {})
+        coverage_config = request.document_review.get("coverage") or {}
+        coverage_goal = request.document_review.get("coverage_goal")
         goal = int(request.document_review.get("keep_top", DEFAULT_REVIEW_KEEP_TOP))
         for metric in metrics:
             target = request.targets[int(metric["target_index"])]
             key = identify_target(target, request.partition_by)
             outcomes = grouped.get(key, [])
-            missing = sorted(required - covered_labels(outcomes))
+            covered = required & covered_labels(outcomes)
+            missing = sorted(required - covered)
             accepted = distinct_accepted_count(outcomes)
             reasons = set(self._acquisition_pending.get(key, set()))
             if metric.get("search_complete") is False:
@@ -4136,14 +4163,40 @@ class DiscoveryEngine:
             )
             if pending and not reasons:
                 reasons.add("acquisition_unfinished")
-            low = accepted < goal or bool(missing)
+            coverage_met = (
+                coverage_goal_met(covered, coverage_config, coverage_goal)
+                if coverage_goal is not None
+                else accepted >= goal and not missing
+            )
+            low = not coverage_met
+            if coverage_goal is not None:
+                status = (
+                    "pending"
+                    if pending
+                    else "goal_met"
+                    if coverage_met
+                    else "short_no_fallback"
+                    if not request.fallback_queries
+                    else "exhausted_short"
+                )
+            else:
+                status = "pending" if pending else "low_coverage" if low else "qualified"
             metric.update(
+                target_id=key,
+                target_label=self._target_label(
+                    target, int(metric["target_index"]), request.partition_by
+                ),
                 downloaded=sum(record.get("status") == "downloaded" for record in outcomes),
                 accepted_sources=accepted,
                 review_failed=sum(bool(record.get("review_failed")) for record in outcomes),
+                covered_coverage=sorted(covered),
                 missing_coverage=missing,
+                coverage_numerator=len(covered),
+                coverage_denominator=len(required),
+                coverage_goal=coverage_goal,
+                coverage_goal_met=coverage_met,
                 pending_reasons=sorted(reasons),
-                source_status="pending" if pending else "low_coverage" if low else "qualified",
+                source_status=status,
             )
 
     @staticmethod
@@ -4808,6 +4861,17 @@ class DiscoveryEngine:
         # config/CLI preflight; target hints are not partition identity.
         if request.document_review or request.fallback_queries:
             review = request.document_review or {}
+            if "coverage_goal" in review:
+                if not str(review.get("document_description") or "").strip():
+                    raise ValueError("document_review.coverage_goal requires document_description")
+                from .review_policy import validate_review_policy
+
+                validate_review_policy(
+                    review.get("context_fields"),
+                    review.get("coverage"),
+                    prefer_newest=review.get("prefer_newest", DEFAULT_REVIEW_PREFER_NEWEST),
+                    coverage_goal=review["coverage_goal"],
+                )
             for _ in iter_review_scopes(
                 str(review.get("document_description") or ""),
                 review.get("context_fields"),
@@ -5230,6 +5294,19 @@ class DiscoveryEngine:
                     "candidates_out": candidates_after_crawl,
                 },
                 "fallback": fallback_summary,
+                "operator_view": (
+                    {
+                        "coverage_fields": sorted(
+                            str(label) for label in (request.document_review.get("coverage") or {})
+                        ),
+                        "coverage_descriptions": dict(
+                            request.document_review.get("coverage") or {}
+                        ),
+                        "coverage_goal": request.document_review.get("coverage_goal"),
+                    }
+                    if request.document_review
+                    else {}
+                ),
                 "attempt_budget": self._attempt_budget.snapshot(),
                 "downloads": self._build_download_summary(download_records),
                 "document_review": (

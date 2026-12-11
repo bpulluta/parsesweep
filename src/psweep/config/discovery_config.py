@@ -59,6 +59,12 @@ def _number(value: Any, loc: str) -> float:
     return float(value)
 
 
+def _coverage_goal(value: Any, loc: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 < value <= 1:
+        _fail(loc, "a finite number > 0 and <= 1")
+    return float(value)
+
+
 def _string(value: Any, loc: str) -> str:
     if not isinstance(value, str) or not value.strip():
         _fail(loc, "a non-empty string")
@@ -242,6 +248,7 @@ DISCOVERY_SCHEMA: dict[str, Any] = {
                 "document_description": _Key(_string),
                 "context_fields": _Key(_strings),
                 "coverage": _Key(_string_map),
+                "coverage_goal": _Key(_coverage_goal),
                 "escalate_model": _Key(_string),
                 "model": _Key(_string),
                 "keep_top": _Key(_int(1)),
@@ -291,15 +298,16 @@ def _check_adaptive_review(fields: dict[str, tuple[Any, str]]) -> None:
         )
     context = review.get("context_fields") or []
     coverage = review.get("coverage") or {}
-    for key in ("coverage", "prefer_newest"):
+    for key in ("coverage", "prefer_newest", "coverage_goal"):
         if review.get(key) and not review.get("document_description"):
             raise RuntimeConfigError(f"document_review.{key} requires document_description")
+    if "coverage_goal" in review and not review.get("coverage"):
+        raise RuntimeConfigError("document_review.coverage_goal requires nonempty coverage")
     try:
-        validate_review_policy(
-            context,
-            coverage,
-            prefer_newest=review.get("prefer_newest", DEFAULT_REVIEW_PREFER_NEWEST),
-        )
+        policy = {"prefer_newest": review.get("prefer_newest", DEFAULT_REVIEW_PREFER_NEWEST)}
+        if "coverage_goal" in review:
+            policy["coverage_goal"] = review["coverage_goal"]
+        validate_review_policy(context, coverage, **policy)
     except ValueError as exc:
         raise RuntimeConfigError(str(exc)) from exc
     templates = [*fallback, *coverage.values()]
