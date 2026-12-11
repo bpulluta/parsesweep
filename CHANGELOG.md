@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed (unpriced models are no longer metered as free)
+- LiteLLM prices some model names missing from its pinned catalog (for example
+  new reasoning-model names) at $0 instead of failing. Those calls were recorded
+  as a known $0.00 with no unknown-cost call, although the run plan already
+  listed the model as `Price unknown`. A zero cost for a model without a catalog
+  price is now unknown: the call counts in `unknown_cost_calls` and its cost is
+  null. Catalogued models, including free ones, and every positive cost are
+  unchanged.
+- Cache impact: none. Cost is not part of any fingerprint or cache key; existing
+  records keep their stored cost.
+
 ### Fixed (`model_context_windows` applies to every LLM stage)
 - `model_context_windows` reached only the primary extraction client. The page
   and section locators, discovery document review (including escalation),

@@ -1169,7 +1169,8 @@ was partial. Exit codes do not depend on `-q`/`-v`.
 Before anything runs, the `run` plan lists the paid stages: the upper bound on
 SerpApi queries (before the cache) with its ceiling, the review, extraction,
 page-targeting and reconciliation models, and any model without a catalog price
-(`Price unknown`: its spend is not metered in dollars). `--yes` and `-q` skip
+(`Price unknown`: its spend is not metered in dollars, and its calls count as
+unknown cost even when LiteLLM reports $0). `--yes` and `-q` skip
 the prompt. After a partial discovery, `run` warns before extraction starts
 (extraction uses the current curated set, which keeps earlier documents for
 incomplete targets) and then continues; re-run `psweep discover` first to

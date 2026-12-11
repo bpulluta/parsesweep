@@ -168,6 +168,21 @@ def test_unpriced_or_unmetered_proxy_replies_are_unknown_cost(model, usage):
     assert client.usage["unknown_cost_calls"] == 1
 
 
+@pytest.mark.parametrize(
+    ("model", "tokens", "cost", "unknown"),
+    [("gpt-5.99-fixture", (1500, 170), None, 1), ("gemini-3.5-flash", (0, 0), 0.0, 0)],
+)
+def test_a_zero_price_is_free_only_for_a_catalogued_model(model, tokens, cost, unknown):
+    """litellm prices some unmapped names at 0/0; that zero is not a measured cost."""
+    client = _proxy(model)
+    response = _proxy_response(model=model)
+    response.usage = litellm.Usage(prompt_tokens=tokens[0], completion_tokens=tokens[1])
+    with patch("psweep.extraction.llm_client.completion", return_value=response):
+        reply = client.complete(MESSAGES)
+    assert reply.usage["cost"] == cost
+    assert client.usage["unknown_cost_calls"] == unknown
+
+
 def test_provider_failures_are_sanitized():
     client = _proxy()
     failure = RuntimeError("Connection error. internal-host.example secret-token")
