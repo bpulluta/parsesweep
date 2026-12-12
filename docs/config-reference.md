@@ -32,6 +32,10 @@ pixi run psweep run --config config/<domain>/run.yaml --validate-config
 pixi run psweep discover --config config/<domain>/run.yaml --show-effective-config
 ```
 
+`run --validate-config` resolves every model used by the planned stages, including
+the explicit page locator, before any stage or confirmation prompt. This is an
+offline check against the pinned client libraries, not a test of provider availability.
+
 `--show-effective-config` lists every setting with its source: `(config)` or `(cli)` for values you set, and `(default)` for the built-in value a run will use (`none` means unset; for `max_files`, `max_review_calls` and `max_search_calls` that means unbounded). `psweep config --show-runtime-catalog` tags each key `required`, `optional` or `advanced`; `discovery.targets` or `discovery.sources` must be present, which preflight enforces.
 
 `config/TEMPLATE.yaml` is the search and review starter. Its uncommented values are required keys or deliberate recommendations, and the commented blocks are optional features:
@@ -51,9 +55,9 @@ pixi run psweep discover --config config/<domain>/run.yaml --show-effective-conf
 |-----|---------|---------|
 | `domain` | required | Names the run; every output is derived under `outputs/<domain>/`. `--domain KEY` on `discover`, `extract`, `compile`, `validate` and `run` replaces it for that invocation (`--show-effective-config` shows `domain ... (cli)`). `run --domain` forwards it to every stage. Explicit `PATH`/`--output` still win. `curate` and `gc` take the same key as their positional argument. |
 | `schema` | `schema.json` beside the config | Extraction schema path. |
-| `models` | — | Alias → model-name map. Stages reference aliases (`primary`, `secondary`, …) so a model is changed in one place. |
+| `models` | — | Alias → model name or `{model, params}`. Every stage using that alias gets the same profile. See [Request params](#request-params) for allowed and runtime-owned fields. |
 | `model_context_windows` | — | Model name → input window in tokens (positive integer) for models the runtime does not know. See [LLM calls](#llm-calls). |
-| `reasoning_models` | — | Model names to treat as reasoning models (sent without `temperature`; JSON mode stays on). |
+| `reasoning_models` | — | Extra reasoning-model markers for aliases **without params**: omit the implicit extraction temperature; JSON mode stays on. |
 | `discovery` | — | [Discovery](#discovery). |
 | `extraction` | — | [Extraction](#extraction). |
 | `compilation` | — | [Compilation](#compilation). |
@@ -551,7 +555,7 @@ extraction:
       trigger_chars: 200000       # default; only larger documents are targeted
       max_selected_pages: 30      # default; total, referenced pages included
       keywords: [rate schedule]   # optional cheap pre-filter
-      model: secondary            # required when enabled; not the extraction model
+      model: secondary            # required when enabled; any alias, never inherited
       save_discovered: true       # write found ranges for review
       subject_fields: [utility_name, short_name]  # optional; target columns used as identity phrases
 ```
@@ -576,8 +580,10 @@ which pages are read, never whether the budget applies.
 Targeting normally runs within each bounded extraction worker, so a slow
 locator doesn't hold up every other document. A fresh run with existing output
 performs bounded targeting preflight before deleting old records. Its `model`
-is required when `auto_locate` is enabled and must resolve to a different
-provider/model than `extraction.model`; it is never inherited.
+is required when `auto_locate` is enabled and is never inherited from
+`extraction.model`. It may name any alias, including the extraction alias or
+the same model with lower-effort `params`. Page finding runs on every targeted
+document, so a cheaper alias usually suffices.
 Target-scoped selections retain subject identity/header context. By default the
 subject comes from the last configured `partition_by` field (the roster's name
 field), not from parsing a display label or guessing metadata fields. A source
@@ -671,6 +677,50 @@ connections — is retried up to 4 attempts in total with exponential backoff
 retry logs a warning with the model, the failure category and the attempt,
 prefixed with the document being processed; provider error text is never
 logged.
+
+(request-params)=
+#### Request params
+
+Use the string form when no params are needed. Otherwise supply **exactly**
+`model` (a non-empty name) and `params` (a non-empty mapping):
+
+```yaml
+models:
+  primary: {model: gpt-6.2-sol, params: {reasoning_effort: max}}
+  secondary: {model: gpt-6.2-sol, params: {reasoning_effort: medium, verbosity: low}}
+extraction:
+  model: primary
+  pages:
+    auto_locate: {section_description: "the rate schedules", model: secondary}
+validation:
+  models: [secondary]
+```
+
+Params belong to the alias, not a stage. Review (including escalation), page
+targeting, transcription, extraction, reconciliation, contenders and the judge
+all use them. A profile **replaces** implicit generation defaults, including
+extraction's temperature and audio's temperature and reasoning effort. An
+authored temperature is never removed to retry a request.
+
+The pinned OpenAI SDK supplies names and strict types (for example `seed: 7`,
+not `seed: "7"`). The tunable names are `reasoning_effort`, `verbosity`, `seed`,
+`service_tier`, `temperature`, `top_p`, `stop`, `frequency_penalty`,
+`presence_penalty`, `logit_bias` and `prompt_cache_key`. The resolved LiteLLM
+route must advertise each name and accept their combination. For example,
+`gpt-6.2-sol` on the OpenAI route rejects `top_p`, and rejects `temperature: 0`
+with `reasoning_effort: max`. Protected SDK calls use the same validator.
+Range checks are left to the provider: a 400 is sanitized and not retried.
+
+The runtime owns routing, messages, the JSON/output contract, token caps and
+tool selection (`model`, `messages`, `response_format`, `max_tokens`,
+`max_completion_tokens`, `n`, `stream_options`, `tools`, `tool_choice`,
+`functions`, `function_call`, `parallel_tool_calls`); output shape and external
+capabilities (`audio`, `modalities`, `prediction`, `logprobs`, `top_logprobs`,
+`web_search_options`); and retention, identity and moderation (`store`, `metadata`,
+`prompt_cache_retention`, `prompt_cache_options`, `user`, `safety_identifier`,
+`moderation`). Transport overrides such as `extra_body`, `base_url`, `api_key`,
+`stream` and `drop_params`, and native untyped options such as `thinking` and
+`top_k`, are not accepted. Unsupported authored params are never silently dropped.
 
 #### Request admission
 
@@ -1066,7 +1116,7 @@ contender models and human reference sheets. `run` adds it when a
 
 | Key | Meaning |
 |-----|---------|
-| `models` | Contender `models:` aliases, extracted and compiled into `validated/<alias>/`; must differ from `extraction.model` and each other. |
+| `models` | Contender aliases, extracted and compiled into `validated/<alias>/`. Their request identities (model, provider, endpoint and params) must differ from the primary and each other; the same model with different params is valid. |
 | `references` | 0..N human CSV sheets (config-relative) whose headers are compiled titles; labelled by file stem. |
 | `judge` | `models:` alias that rules on disputed cells only; omit to skip judging. |
 | `fields` | Scored subset (default: every scorable field). |
@@ -1195,6 +1245,19 @@ that target; changing a target's `urls` or rendered queries re-runs it.
 - `discover --fresh` ignores the checkpoint and search cache, re-checks
   completed listings (new children of a completed listing need it), and
   replaces the curated partitions of the targets it processes.
+
+**Model profile changes.** String aliases keep existing requests and cache
+identities. Allowing an explicitly named locator to equal the extraction model
+does not invalidate anything. Adding or changing params affects consumers of
+that alias only:
+
+| Consumer | Effect on next run |
+|---|---|
+| Discovery review or escalation | Completion and grade identities change; re-grading is paid. Extraction-only aliases do not affect discovery. |
+| Extraction or page locator | Records re-extract (paid); locator profile changes also invalidate cached page selections. |
+| Reconciliation | Disputed decisions are re-evaluated (paid); compiled tables rebuild (local). |
+| Validation contender or judge | Challenger records re-extract, or judge decisions miss cache for disputed cells (paid). |
+| Transcription | Audio re-transcribes and its extraction is refreshed (paid). |
 
 **Extraction reuse.** Reuse is always on; `extract --fresh` re-extracts every
 document. A record is reused only when source, schema, resolved
