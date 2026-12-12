@@ -383,7 +383,8 @@ def build_pipeline_accounting(
     # Extraction stage
     # ------------------------------------------------------------------
     # Primary source: run_manifests/*.manifest.json (one file per run/rerun).
-    # Fallback: individual extraction record *.json files (legacy / no-config runs).
+    # Fallback: individual extraction record *.json files (standalone directories
+    # without run evidence, compiled as ``historical_unverified``).
     run_manifest_dir = extraction_dir / "run_manifests"
     run_manifest_files = (
         sorted(run_manifest_dir.glob("*.manifest.json")) if run_manifest_dir.is_dir() else []
@@ -589,9 +590,6 @@ def build_pipeline_accounting(
             run_id = schema_id = artifact_id = None
             failed_examples: list[dict[str, Any]] = []
             error_totals: dict[str, int] = {}
-            merged_fields_union: set[str] = set()
-            input_chars_total = 0
-            files_with_input_chars = 0
 
             for record_path in extraction_records:
                 try:
@@ -616,11 +614,6 @@ def build_pipeline_accounting(
                     schema_id = lineage.get("schema_id")
                 if artifact_id is None:
                     artifact_id = lineage.get("artifact_id")
-
-                input_chars = metrics.get("input_chars")
-                if isinstance(input_chars, int):
-                    input_chars_total += input_chars
-                    files_with_input_chars += 1
 
                 doc_total += 1
                 file_cost = float(metrics.get("cost_usd") or 0.0)
@@ -660,15 +653,6 @@ def build_pipeline_accounting(
                 else:
                     doc_success += 1
 
-                notes = rec.get("notes")
-                if isinstance(notes, str):
-                    marker = "Merged duplicate from source row(s) with differing values in: "
-                    if marker in notes:
-                        merged_part = notes.split(marker, 1)[1].split(";", 1)[0]
-                        merged_fields_union.update(
-                            [f.strip() for f in merged_part.split(",") if f.strip()]
-                        )
-
             ext_cost_fallback = _round_cost(math.fsum(ext_cost_acc2))
             stage_payload_fb: dict[str, Any] = _omit_none(
                 {
@@ -691,19 +675,12 @@ def build_pipeline_accounting(
                     "elapsed_seconds": _round_secs(ext_elapsed),
                     "llm_calls": ext_calls,
                     "tokens": ext_tokens,
-                    "avg_input_chars": (
-                        round(input_chars_total / files_with_input_chars)
-                        if files_with_input_chars
-                        else None
-                    ),
                 }
             )
             if error_totals:
                 stage_payload_fb["error_summary"] = error_totals
             if failed_examples:
                 stage_payload_fb["failed_examples"] = failed_examples
-            if merged_fields_union:
-                stage_payload_fb["merged_conflict_fields"] = sorted(merged_fields_union)
 
             stages["extraction"] = stage_payload_fb
             total_llm_cost = _round_cost(math.fsum([total_llm_cost, ext_cost_fallback]))
