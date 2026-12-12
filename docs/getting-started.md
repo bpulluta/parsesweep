@@ -15,7 +15,7 @@ pixi install --locked
 ## 2. Credentials
 
 Credentials live in `.env` in the project root (or the environment), never in
-YAML. Copy `.env.example`, or let `pixi run psweep init` write an OpenAI or
+YAML. Copy `.env.example`, or let `pixi run --locked psweep init` write an OpenAI or
 Azure key.
 
 ```bash
@@ -29,10 +29,23 @@ OPENAI_API_KEY=sk-...
 SERPAPI_API_KEY=your-serpapi-key       # only for web search (discovery queries)
 ```
 
+Choose a model your provider account or endpoint serves. If the config does
+not name one, the provider default is used; see
+[Environment variables](config-reference.md#environment-variables) for overrides.
+The examples do not require a maintainer's proxy or private model deployment.
+
 ## 3. Run the example
 
-`config/example/` is a complete domain: three counties and their solar permit
-pages in `targets.csv`, a three-field `schema.json`, and this `run.yaml`:
+The repository includes all three input files in `config/example/`: the run
+config, `schema.json` and `targets.csv`. No previous run outputs or private
+datasets are needed. The target roster lists public solar-permit pages:
+
+```{literalinclude} ../config/example/targets.csv
+:language: text
+:caption: config/example/targets.csv
+```
+
+The run config points to that roster and uses the adjacent schema:
 
 ```{literalinclude} ../config/example/run.yaml
 :language: yaml
@@ -40,24 +53,34 @@ pages in `targets.csv`, a three-field `schema.json`, and this `run.yaml`:
 ```
 
 ```bash
-pixi run psweep run --config config/example/run.yaml
+# Offline preflight; no credentials, downloads or model calls:
+pixi run --locked psweep run --config config/example/run.yaml --validate-config
+# Live run; requires credentials and may incur model charges:
+pixi run --locked psweep run --config config/example/run.yaml
 ```
 
-It needs only the LLM key: discovery downloads each target's `urls`, so nothing
-is searched. The run makes three LLM calls, one per page, and writes
-`outputs/example/compiled/example.csv` and `.xlsx` with one row per county:
+No search key is needed: discovery downloads the configured target `urls`
+without web search or document review. The websites and the configured model
+must be accessible to you. A site can move, block downloads or change its text;
+the example is not a frozen benchmark or a promise of particular answers.
+Call counts and cost vary with successful downloads, model retries,
+schema-feedback generation and cached work.
 
-```text
-state,name,online_application,solarapp_plus,required_documents,sources,confidence,evidence
-```
+When compilation succeeds, it creates `outputs/example/compiled/example.csv`
+and `.xlsx`. The `example` directory and file names come from `domain: example`,
+not a built-in county-specific workflow. These output files are generated
+locally; they are not shipped with the repository.
 
-The schema fields hold the extracted answers (`NA` where a page is silent;
-the `required_documents` list is one comma-joined cell), `sources` lists the
-pages used and `confidence` grades how well the sources agree (a single source
-gives `medium`). `evidence` ties each value to its page; `online_application`
-is an [evidence field](schemas/best-practices.md#evidence-fields), so its entry
-also carries the sentence that supports it, checked against the page text. The
-rest of this tutorial builds a domain of your own from `config/TEMPLATE.yaml`.
+The columns come from `schema.json` and the roster, with added `sources`,
+`confidence` and `evidence`. Roster mode emits one row per target, using `NA`
+for missing values; a row's presence does not prove its page was retrieved.
+Evidence fields carry checked quotes when available, while plain fields do
+not automatically gain quotes. See [Compilation](config-reference.md#compilation)
+for the evidence and confidence definitions.
+
+The rest of this tutorial builds a domain of your own from `config/TEMPLATE.yaml`.
+Paths under `config/my_domain/` and `documents/my_domain/` are inputs you create,
+not additional bundled data.
 
 ## 4. Discover documents
 
@@ -85,8 +108,8 @@ data (exports, listings, code hosts, recordings) are in
 [Source Patterns](sources.md).
 
 ```bash
-pixi run psweep discover --config config/my_domain/run.yaml --validate-config
-pixi run psweep discover --config config/my_domain/run.yaml -n 3
+pixi run --locked psweep discover --config config/my_domain/run.yaml --validate-config
+pixi run --locked psweep discover --config config/my_domain/run.yaml -n 3
 ```
 
 `--validate-config` checks the config offline (no credentials or network);
@@ -141,8 +164,8 @@ scaffolds a schema, and `psweep check-schema` reviews one; see
 ## 6. Extract and compile
 
 ```bash
-pixi run psweep extract --config config/my_domain/run.yaml -n 2
-pixi run psweep compile --config config/my_domain/run.yaml
+pixi run --locked psweep extract --config config/my_domain/run.yaml -n 2
+pixi run --locked psweep compile --config config/my_domain/run.yaml
 ```
 
 Extraction writes one JSON per document to `outputs/my_domain/extracted/`;
@@ -166,7 +189,7 @@ validation:
 ```
 
 ```bash
-pixi run psweep validate --config config/my_domain/run.yaml
+pixi run --locked psweep validate --config config/my_domain/run.yaml
 ```
 
 The console prints a leaderboard and a `Next:` line;
@@ -177,7 +200,7 @@ workflow (exemplar → model comparison → blind sample) is in
 ## 8. Run everything
 
 ```bash
-pixi run psweep run --config config/my_domain/run.yaml
+pixi run --locked psweep run --config config/my_domain/run.yaml
 ```
 
 `run` executes every configured stage in order. Re-running reuses verified

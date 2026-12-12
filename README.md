@@ -9,50 +9,59 @@
 
 You give ParseSweep a list of targets (counties, utilities, products, …) and a
 JSON schema of the fields you want. It finds the right documents and returns
-one table where every value shows its source, a confidence level and a quote.
+one table with source provenance. Roster outputs include confidence and
+field-level evidence; quoted support comes from evidence fields in your schema.
 
-- Re-runs reuse earlier work, so they are cheap (`--fresh` starts over).
-- It shows what a run will spend before it spends it.
+- Re-runs reuse verified, unchanged work (`--fresh` forces work again).
+- It previews paid stages and models before running, not a guaranteed bill.
 
 ## 1. Install
 
 ```bash
 curl -fsSL https://pixi.sh/install.sh | bash      # pixi, if you don't have it
 git clone https://github.com/bpulluta/parsesweep.git && cd parsesweep
-pixi install
+pixi install --locked
 ```
 
 Add your keys to a `.env` file (never in YAML): one LLM provider key, plus
 `SERPAPI_API_KEY` only if you search the web. Copy [`.env.example`](.env.example),
-or run `pixi run psweep init`, which writes an OpenAI or Azure key.
+or run `pixi run --locked psweep init`, which writes an OpenAI or Azure key.
 
 ## 2. Try the example
 
 ```bash
-pixi run psweep run --config config/example/run.yaml
+pixi run --locked psweep run --config config/example/run.yaml --validate-config
+pixi run --locked psweep run --config config/example/run.yaml
 ```
 
-This downloads solar permit pages for three counties and extracts the fields in
-[`config/example/`](config/example/run.yaml). It needs only the LLM key. The
-result is `outputs/example/compiled/example.csv` (and `.xlsx`): one row per
-county, plus `sources`, `confidence` and `evidence` columns.
+The repository includes the example's [run config](config/example/run.yaml),
+[schema](config/example/schema.json) and [target URLs](config/example/targets.csv).
+It downloads public solar-permit pages and uses your configured LLM; no search
+key is needed. You need access to that model and the source websites, whose
+availability and contents can change.
+
+When compilation succeeds, it creates `outputs/example/compiled/example.csv`
+and `.xlsx`. These are generated outputs, not bundled sample results. The
+columns come from this example's schema and target roster, plus `sources`,
+`confidence` and `evidence`; they are not fixed fields required by ParseSweep.
+Call counts, cost and populated answers depend on downloads, retries and reuse.
 
 ## 3. Use it on your own data
 
-Each domain is a folder with three files:
+Each domain has two configuration files, with an optional target roster:
 
 ```text
 config/my_domain/
 ├── run.yaml       # how to run it
 ├── schema.json    # what to extract
-└── targets.csv    # who to cover, one row per target
+└── targets.csv    # optional input roster, one row per target
 ```
 
 ```bash
 mkdir -p config/my_domain
 cp config/TEMPLATE.yaml config/my_domain/run.yaml   # starter for search + review
 # add schema.json and targets.csv, then check the setup (no cost):
-pixi run psweep run --config config/my_domain/run.yaml --validate-config
+pixi run --locked psweep run --config config/my_domain/run.yaml --validate-config
 ```
 
 If you already have the URLs, start from [`config/example/`](config/example/run.yaml)
@@ -63,7 +72,7 @@ instead. Your `config/<domain>/` folders are git-ignored and stay local.
 Start small, look at the results, adjust, and widen:
 
 ```bash
-pixi run psweep run --config config/my_domain/run.yaml -n 3   # first 3 targets only
+pixi run --locked psweep run --config config/my_domain/run.yaml -n 3   # first 3 targets only
 ```
 
 Check `outputs/my_domain/compiled/` for the table. If something is missing or
@@ -100,8 +109,8 @@ Published at <https://bpulluta.github.io/parsesweep/>.
 ## Development
 
 ```bash
-pixi run test          # test suite
-pixi run docs-build    # documentation (warnings are errors)
+pixi run --locked -e dev test          # offline test suite
+pixi run --locked -e docs docs-build   # documentation (warnings are errors)
 ```
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). MIT License — see [LICENSE](LICENSE).

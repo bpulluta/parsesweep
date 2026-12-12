@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed (public documentation and reproducible examples)
+- Identify bundled example inputs and generated outputs explicitly; remove
+  fixed call-count, cost and live-result promises. Replace private-route model
+  examples with provider-access guidance.
+- Correct schema-authoring sample paths, output-shape guidance and
+  deduplication scope; distinguish illustrative regulatory fields from
+  runtime requirements.
+- Documentation only: no runtime, config, cache or re-extraction changes.
+
 ### Fixed (run accounting includes unpriced discovery calls)
 - Discovery document-review calls with unknown provider pricing were already
   recorded in the discovery manifest, but were omitted from the run-wide

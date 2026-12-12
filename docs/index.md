@@ -2,9 +2,10 @@
 
 **Find documents, extract schema-defined data with an LLM, and compile it into one table.**
 
-ParseSweep turns a list of targets into a spreadsheet with one row per target.
-A JSON schema defines *what* to extract; one `run.yaml` per domain defines
-*how* every stage runs.
+ParseSweep compiles schema-defined records into a spreadsheet. Roster mode
+produces one row per target; other schemas can produce multiple records per
+document. A JSON schema defines *what* to extract; one `run.yaml` per domain
+defines *how* every stage runs.
 
 ```text
 discover  →  extract  →  compile  →  validate

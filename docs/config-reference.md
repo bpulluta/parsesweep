@@ -53,7 +53,7 @@ offline check against the pinned client libraries, not a test of provider availa
 
 | Key | Default | Meaning |
 |-----|---------|---------|
-| `domain` | required | Names the run; every output is derived under `outputs/<domain>/`. `--domain KEY` on `discover`, `extract`, `compile`, `validate` and `run` replaces it for that invocation (`--show-effective-config` shows `domain ... (cli)`). `run --domain` forwards it to every stage. Explicit `PATH`/`--output` still win. `curate` and `gc` take the same key as their positional argument. |
+| `domain` | config directory name | Names the run; every output is derived under `outputs/<domain>/`. `--domain KEY` on `discover`, `extract`, `compile`, `validate` and `run` replaces it for that invocation (`--show-effective-config` shows `domain ... (cli)`). `run --domain` forwards it to every stage. Explicit `PATH`/`--output` still win. `curate` and `gc` take the same key as their positional argument. |
 | `schema` | `schema.json` beside the config | Extraction schema path. |
 | `models` | — | Alias → model name or `{model, params}`. Every stage using that alias gets the same profile. See [Request params](#request-params) for allowed and runtime-owned fields. |
 | `model_context_windows` | — | Model name → input window in tokens (positive integer) for models the runtime does not know. Applies to every LLM stage except audio transcription. Changing it re-extracts every document (paid) but does not invalidate discovery. See [LLM calls](#llm-calls). |
@@ -84,11 +84,11 @@ in the tables there.
 | Need | Keys | Cost note |
 |---|---|---|
 | Find documents by search | `queries`, `search.params`, `search.fallback_queries` | one SerpApi call per rendered query per target; cached by default |
-| Keep irrelevant downloads out of extraction | `document_review.{document_description, model, keep_top}`; `escalate_model`, `coverage`, `prefer_newest`, `context_fields` | one cheap call per graded download, about $0.003 measured, against $0.03-0.21 per extracted document |
+| Keep irrelevant downloads out of extraction | `document_review.{document_description, model, keep_top}`; `escalate_model`, `coverage`, `prefer_newest`, `context_fields` | paid review; cost depends on model, document text, retries and escalation |
 | Final or legal documents only | `selection.exclude_draft`, `draft_patterns`, `require_any`, `document_classifier.pdf_screening` | free |
 | Listings, code hosts, JavaScript sites | `sources`, `crawl.*`, `browser_escalation`, `code_host_adapters` | free (browser time) |
-| Large documents | `extraction.pages.auto_locate`, `max_context` | one cheap locator pass; fewer extraction tokens |
-| Scans, figures, audio | `input_mode`, `ocr_corrections`, `transcription_model` | image tokens per page; about $0.22 per audio hour |
+| Large documents | `extraction.pages.auto_locate`, `max_context` | paid locator calls can reduce extraction input; total savings are not guaranteed |
+| Scans, figures, audio | `input_mode`, `ocr_corrections`, `transcription_model` | image tokens and transcription are model-priced; local OCR has no provider charge |
 | One row per target | `partition_by`, `compilation.reconciliation` | calls only for disputed values |
 | Accuracy gate | `validation.references`, `min_accuracy`, `models`, `judge` | contenders re-extract every document |
 | Scale and politeness | `runtime.*`, `retention.documents: curated`, `policy.*` | ceilings bound attempts, not dollars |
@@ -143,9 +143,9 @@ target.
 ```yaml
 discovery:
   targets:
-    - {jurisdiction: Chaffee County, state: CO,
-       urls: [https://www.chaffeecounty.org/land_use_code.pdf]}
-    - {manufacturer: Generac, query: "Generac 250kW generator manual pdf"}
+    - {jurisdiction: Example County, state: CO,
+       urls: [https://example.org/land-use-code.pdf]}
+    - {manufacturer: Example Equipment, query: "Example Equipment generator manual pdf"}
   # or: targets: targets.csv
   # or: targets: {cross_product: {dimensions: [
   #       {name: state, values: [CO, NM]},
@@ -153,6 +153,9 @@ discovery:
   queries:
     - "{jurisdiction} {state} geothermal ordinance pdf"
 ```
+
+This illustrates alternative target inputs. Replace the placeholder URL, names
+and any dataset paths with your own sources; they are not bundled data.
 
 ### `search`
 
@@ -712,8 +715,8 @@ Use the string form when no params are needed. Otherwise supply **exactly**
 
 ```yaml
 models:
-  primary: {model: gpt-6.2-sol, params: {reasoning_effort: max}}
-  secondary: {model: gpt-6.2-sol, params: {reasoning_effort: medium, verbosity: low}}
+  primary: {model: gpt-5, params: {reasoning_effort: high}}
+  secondary: {model: gpt-5, params: {reasoning_effort: low, verbosity: low}}
 extraction:
   model: primary
   pages:
@@ -721,6 +724,10 @@ extraction:
 validation:
   models: [secondary]
 ```
+
+These model names and params are illustrative, not required defaults. Choose
+models available to your account and settings supported by your configured
+provider route. Offline preflight checks library support, not account access.
 
 Params belong to the alias, not a stage. Review (including escalation), page
 targeting, transcription, extraction, reconciliation, contenders and the judge
@@ -732,10 +739,11 @@ The pinned OpenAI SDK supplies names and strict types (for example `seed: 7`,
 not `seed: "7"`). The tunable names are `reasoning_effort`, `verbosity`, `seed`,
 `service_tier`, `temperature`, `top_p`, `stop`, `frequency_penalty`,
 `presence_penalty`, `logit_bias` and `prompt_cache_key`. The resolved LiteLLM
-route must advertise each name and accept their combination. For example,
-`gpt-6.2-sol` on the OpenAI route rejects `top_p`, and rejects `temperature: 0`
-with `reasoning_effort: max`. Protected SDK calls use the same validator.
-Range checks are left to the provider: a 400 is sanitized and not retried.
+route must advertise each name and accept their combination. Some reasoning
+models reject sampling params or restrict them by reasoning effort; do not copy
+one model's profile to another without checking support. Protected SDK calls
+use the same validator. Range checks are left to the provider: a 400 is
+sanitized and not retried.
 
 The runtime owns routing, messages, the JSON/output contract, token caps and
 tool selection (`model`, `messages`, `response_format`, `max_tokens`,
@@ -1004,8 +1012,9 @@ Recordings (`.mp3 .m4a .wav .ogg .flac`) are documents. Set
 model. ffmpeg (installed by pixi) transcodes each recording to mono 16 kHz MP3
 and splits it into ~5-minute chunks cut at the quietest point; chunks are
 transcribed in parallel and each starts with an exact `[hh:mm:ss]` offset.
-Measured cost is about **$0.22 per audio hour**. Transcripts are cached beside
-the recording in `.text/<filename>.txt` (with `.meta.json`), like OCR text, so
+Transcription cost depends on the model, provider pricing, duration and retries.
+Transcripts are cached beside the recording in `.text/<filename>.txt`
+(with `.meta.json`), like OCR text, so
 each file is transcribed once.
 
 ## Compilation
@@ -1247,6 +1256,12 @@ the prompt. After a partial discovery, `run` warns before extraction starts
 (extraction uses the current curated set, which keeps earlier documents for
 incomplete targets) and then continues; re-run `psweep discover` first to
 retry the incomplete targets without paying for extraction.
+
+The compiled `run_accounting.json` reports known LLM costs, not a provider
+invoice or a guaranteed budget. Its `summary.unknown_cost_calls` includes
+unpriced discovery review, extraction and compilation calls; their unknown
+dollar amounts are not included in the known-cost total. Catalog pricing can
+also differ from a provider's or proxy's billed rates.
 
 **Discovery resume.** The checkpoint (`discovered/checkpoint.json`) records
 each target and shared source separately, keyed by the effective config

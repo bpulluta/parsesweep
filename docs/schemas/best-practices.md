@@ -34,26 +34,32 @@ If none of those apply yet, keep the schema focused on extraction structure.
 
 ### Fast Iteration Loop
 
-Use a short loop while evolving a schema:
+Use a short loop while evolving a schema. Create your own
+`config/my_domain/schema.json` and place a few documents in
+`documents/my_domain/` first; those paths are illustrative, not bundled data.
+An explicit `--domain my_domain` keeps the sample's output paths consistent:
 
 ```bash
 # 1. Validate schema structure
-pixi run psweep check-schema config/my_domain/schema.json
+pixi run --locked psweep check-schema config/my_domain/schema.json
 
 # 2. Extract a tiny sample
-pixi run psweep extract documents/sample/ \
+pixi run --locked psweep extract documents/my_domain/ \
   --schema config/my_domain/schema.json \
+  --domain my_domain \
   -n 2 \
   --fresh
 
 # 3. Consolidate the sample
-pixi run psweep compile outputs/sample/extracted/ \
+pixi run --locked psweep compile outputs/my_domain/extracted/ \
   --schema config/my_domain/schema.json \
+  --domain my_domain \
   --verbose
 
 # 4. Preview deduplication before writing outputs
-pixi run psweep compile outputs/sample/extracted/ \
+pixi run --locked psweep compile outputs/my_domain/extracted/ \
   --schema config/my_domain/schema.json \
+  --domain my_domain \
   --dry-run \
   --report-format json \
   --fail-on-suspicious high
@@ -182,7 +188,9 @@ This example shows the full metadata surface that belongs in the schema. All out
 
 ## The Golden Rule: Main Array = Rows
 
-The array specified in `$metadata.extraction.main_data_array` becomes rows in your spreadsheet.
+The array specified in `$metadata.extraction.main_data_array` defines the
+records to compile. Each item becomes a row unless a nested row array is
+selected or roster mode combines records by target.
 
 **Example:**
 ```json
@@ -214,8 +222,10 @@ Context objects (`utility_info`) are included in every row.
 
 ## How Rows and Columns Are Built
 
-Compilation turns every `main_data_array` item into one row; columns keep the
-schema field names.
+In item mode, compilation starts with `main_data_array` items and applies the
+row-array rules below. Column labels use schema titles where set, otherwise
+field names. Roster mode instead combines records into one row per target
+(see [Compilation](../config-reference.md#compilation)).
 
 - **Context objects** listed in `context_objects` are copied into every row.
 - **Nested objects** become `parent_child` columns (`location.county` →
@@ -568,7 +578,7 @@ fields, guard the negated branch with `required` so it applies only when present
 ### 1. Validate Schema Structure
 
 ```bash
-pixi run psweep check-schema config/your_domain/schema.json
+pixi run --locked psweep check-schema config/my_domain/schema.json
 ```
 
 Checks for:
@@ -577,15 +587,18 @@ Checks for:
 
 ### 2. Test on Sample Documents
 
+Use your own schema and sample documents from the
+[iteration loop](#fast-iteration-loop).
+
 ```bash
-# Extract 1-2 sample documents
-pixi run psweep extract documents/samples/ \
-  --schema config/your_domain/schema.json \
+# Extract 1-2 of your sample documents
+pixi run --locked psweep extract documents/my_domain/ \
+  --schema config/my_domain/schema.json \
+  --domain my_domain \
   --limit 2
 
-# Review JSON outputs
-ls -la outputs/samples/extracted/
-cat outputs/samples/extracted/sample_001.json
+# List the actual records; filenames follow the input documents
+ls -la outputs/my_domain/extracted/
 ```
 
 Check:
@@ -597,11 +610,13 @@ Check:
 
 ```bash
 # Consolidate to Excel/CSV
-pixi run psweep compile outputs/samples/extracted/
-
-# Review outputs
-open outputs/samples/compiled/samples.xlsx
+pixi run --locked psweep compile outputs/my_domain/extracted/ \
+  --schema config/my_domain/schema.json \
+  --domain my_domain
 ```
+
+Open the generated `outputs/my_domain/compiled/my_domain.xlsx` in your
+spreadsheet application, or inspect the corresponding CSV.
 
 Verify:
 - Correct number of rows
@@ -621,14 +636,18 @@ Common adjustments:
 
 ## Value Typing and Obligation Classification
 
+The following is an optional schema-design example, not a required ParseSweep
+field vocabulary. Adapt the fields and enums to the data contract you need;
+express required values and constraints in your schema.
+
 Regulatory extraction schemas (ordinances, permits, tariffs) share a common
 problem: a single free-text `value` field ends up carrying *four different kinds
 of information at once* — what is regulated, how much, how binding it is, and
 under what circumstances. That overloading destroys comparability and dedup.
 
-The fix is to decompose every requirement row on **four axes**:
+One approach is to decompose requirement rows on **four axes**, with supporting evidence:
 
-| Axis | Question | Canonical fields |
+| Axis | Question | Example fields |
 |------|----------|------------------|
 | **WHAT** | What is regulated? | `feature` + `specific_subject` + `requirement_description` + `applies_to` |
 | **HOW MUCH** | What magnitude / bound? | `value` + `value_category` + `value_interpretation` + `units` + `range_low` + `range_high` |
@@ -638,7 +657,7 @@ The fix is to decompose every requirement row on **four axes**:
 
 ### The three classification fields
 
-**`value_category`** (required, `["quantitative", "qualitative"]`)
+**`value_category`** (required in this example, `["quantitative", "qualitative"]`)
 - `quantitative`: a measurable magnitude lives in `value` (distance, dBA, acres,
   MW, hours, %, $).
 - `qualitative`: there is no magnitude; the substance lives in
@@ -662,7 +681,7 @@ The fix is to decompose every requirement row on **four axes**:
 - `enumerated` — a discrete set of allowed values; use with `applicable_values`.
 - `null` — qualitative requirements (present / absent).
 
-**`obligation`** (required, `["required","prohibited","conditional","allowed","recommended","informational"]`)
+**`obligation`** (required in this example, `["required","prohibited","conditional","allowed","recommended","informational"]`)
 
 Classify from the governing clause, with these normalization rules:
 - For **quantitative limits/setbacks/windows**, use `obligation = "required"` and encode direction in `value_interpretation` (`minimum` / `maximum` / `range`) even when wording is negative ("shall not exceed", "shall not be within").
@@ -738,10 +757,9 @@ New multi-field decomposition:
 
 ## Cross-Domain Consistency Guidelines
 
-Regulatory domains (ordinances, permits and codes in any sector) share the same
-requirement-row shape. Keeping field **names and semantics identical** across
-domains lets one compilation and dedup path serve every domain, and lets
-analysts compare across domains.
+Related regulatory domains can share a requirement-row shape. Consistent field
+names and semantics help analysts compare them, but ParseSweep reads each
+domain's schema and does not require the example vocabulary below.
 
 ### Schema hardening conventions (recommended across all regulatory domains)
 
@@ -758,16 +776,18 @@ These conventions improve precision/recall **without adding domain-specific runt
 3. **Keep schema as contract; keep runtime policy in config.**
    - Schema: field shape, enums, conditional constraints, dedup identity.
    - Config: model tiers, discovery, and compilation output.
-4. **Treat output shape drift as a first-class contract failure.**
-   - `main_data_array` is contractually an array; if provider output drifts
-     (e.g., object-map keyed by `"0"`, `"1"`), normalize deterministically in
-     runtime and log it.
+4. **Treat output shape drift as a contract issue.**
+   - `main_data_array` is contractually an array. Inspect extraction diagnostics
+     when provider output has the wrong shape rather than weakening the schema
+     to accept an unintended structure.
 
-### Canonical requirement-row fields (universal — same name in every domain)
+### Example requirement-row fields
 
-| Field | Type | Required | Axis | Notes |
+The required markers below describe this example design, not runtime requirements.
+
+| Field | Type | Required in this example | Axis | Notes |
 |-------|------|----------|------|-------|
-| `feature` | string (enum) | ✅ | WHAT | Domain-specific **enum values**, universal field name |
+| `feature` | string (enum) | ✅ | WHAT | Domain-specific enum values |
 | `specific_subject` | string \| null | | WHAT | Sub-aspect; participates in dedup key |
 | `applies_to` | string \| null | | WHAT / WHERE | Governed facility type, document's terminology |
 | `requirement_description` | string \| null | | WHAT | Obligation-free description of qualitative rows |
@@ -782,23 +802,23 @@ These conventions improve precision/recall **without adding domain-specific runt
 | `applicable_values` | array \| null | | HOW MUCH | Enumerated interchangeable values |
 | `source_verbatim` | string \| null | | EVIDENCE | Exact quote; audit anchor |
 | `summary` | string \| null | | EVIDENCE | Paraphrase allowed (omit if domain has no summary lane) |
-| `reasoning` | string \| null | | EVIDENCE | `trigger → label`, hidden from output by default |
+| `reasoning` | string \| null | | EVIDENCE | `trigger → label`; exclude with `compilation.output.exclude_fields` if not wanted in the table |
 | `section` | string \| null | | EVIDENCE | Ordinance / permit section reference |
 | `notes` | string \| null | | EVIDENCE | Exceptions, cross-references |
 
-### What varies per domain vs. what is universal
+### What to adapt per domain
 
-- **Varies per domain:** the `feature` **enum values**; the domain-specific
-  **examples** inside each field description; `document_applicability` gate fields;
-  `jurisdiction` / identifier structure; `$metadata.domain` and `version`.
-- **Universal (do not rename):** every field **name** above, the
-  `value_category` / `value_interpretation` / `obligation` vocabularies (defined
-  in `properties[*].enum`), and the canonical `key_fields` / `ignore_fields` in
+- Choose business-field names, enum values, identifiers and field descriptions
+  for your domain. Keep them consistent across domains only when you need that
+  comparability.
+- Keep deduplication field paths consistent with the schema you actually wrote.
+  Vocabularies belong in `properties[*].enum`; identity settings belong in
   `$metadata.identity.deduplication`.
 
-### Canonical `$metadata` blocks
+### Example deduplication settings
 
-Use the same dedup keys in every regulatory domain (vocabularies belong in `properties[*].enum`, not in `$metadata`):
+For the example fields above, the following keys distinguish requirement rows.
+Adapt them to your schema's identity rules:
 
 ```json
 "deduplication": {
@@ -807,23 +827,25 @@ Use the same dedup keys in every regulatory domain (vocabularies belong in `prop
 }
 ```
 
-> Jurisdiction context (state / county / subdivision) does **not** need to be in
-> `key_fields` — compilation automatically groups by jurisdiction and never merges
-> rows across jurisdictions. `ignore_fields` may omit `summary` for a domain that
-> has no summary field.
+> Compilation does not infer jurisdiction boundaries. If identical requirement
+> rows in different jurisdictions must remain separate, include their identifier
+> fields in `key_fields` or explicitly declare
+> `$metadata.identity.deduplication.partition_fields` using paths in your schema
+> (for example `["jurisdiction.state", "jurisdiction.county"]`).
+> `ignore_fields` may omit `summary` for a domain that has no summary field.
 
 ### Creating a new regulatory domain schema
 
 1. Copy `config/example/schema.json`, name its main array `requirements`, and
-   give its items the canonical fields above.
+   give its items the fields your domain needs.
 2. Define the `feature` enum with your domain's standardized features.
 3. Write domain-specific **examples** into the descriptions of `specific_subject`,
    `applies_to`, `condition`, and `requirement_description`, following the
    prompt instructions above.
-4. Set `$metadata.domain` and `version`, and use the canonical `key_fields` and
-   `ignore_fields` above in `$metadata.identity.deduplication`.
-5. Add `document_applicability` and `jurisdiction` gate fields for the domain.
-6. Validate: `pixi run psweep check-schema config/<domain>/schema.json`.
+4. Set `$metadata.domain` and `version`, and define `key_fields`,
+   `partition_fields` and `ignore_fields` for your schema's row identity.
+5. Add applicability and jurisdiction fields if the domain needs them.
+6. Validate: `pixi run --locked psweep check-schema config/<domain>/schema.json`.
 
 ---
 
@@ -848,16 +870,16 @@ these shapes:
 |--------|-----------|
 | **`$metadata` section** | Required - extraction fails without it |
 | **`main_data_array`** | Becomes spreadsheet rows - choose entity level carefully |
-| **Nested arrays ≤15 items** | Expands to columns (good for analysis) |
-| **Nested arrays >15 items** | Summarizes to text (good for context) |
+| **Arrays of primitives** | One comma-joined cell |
+| **Nested object arrays** | Select one row array to expand; other arrays remain compact JSON |
 | **Field consistency** | Same fields across items → clean expansion |
 | **Distinguishing fields** | Include season/period/tier for clarity |
 | **Nesting depth** | 2-3 levels maximum for readable columns |
 | **Context objects** | Include in every row automatically |
 | **Deduplication** | Use `key_fields` to define uniqueness |
 | **Regulatory value typing** | Decompose rows on 4 axes: WHAT / HOW MUCH / HOW BINDING / WHEN·WHERE |
-| **`value_category` / `obligation`** | Required classifier fields for regulatory schemas |
-| **Cross-domain consistency** | Keep canonical field names identical across domains; vary only `feature` enums + examples |
+| **`value_category` / `obligation`** | Optional design pattern; declare required fields in your own schema |
+| **Cross-domain consistency** | Align names and semantics where comparisons need them; runtime follows each schema |
 
 ---
 
