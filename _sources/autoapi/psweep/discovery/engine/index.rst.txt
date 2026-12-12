@@ -27,6 +27,14 @@ Module Contents
    Coordinate discovery and publish verified artifacts.
 
 
+   .. py:method:: review_routes(request: DiscoveryRequest) -> dict[str, dict]
+      :staticmethod:
+
+
+      Resolve active review roles before search or publication.
+
+
+
    .. py:method:: run(request: DiscoveryRequest) -> DiscoveryResult
 
       Execute a full discovery run for the given request.

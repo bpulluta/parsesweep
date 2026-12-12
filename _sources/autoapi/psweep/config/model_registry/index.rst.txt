@@ -5,12 +5,7 @@ psweep.config.model_registry
 
 .. autoapi-nested-parse::
 
-   Resolve supported string aliases through the shared LLM factory.
-
-   The strict loader accepts ``models: {alias: model-name}`` only. Context
-   windows remain a separate model-name map passed directly to LLM clients,
-   not folded into aliases. The factory owns provider and credentials for
-   all callers.
+   Parse string or profiled model aliases. The factory owns client routing.
 
 
 
@@ -60,19 +55,13 @@ Module Contents
       :classmethod:
 
 
-      Build from the strict loader's plain-string alias map.
+      Build from the strict loader's alias map.
 
 
 
    .. py:method:: get_model(tier_name: str | None) -> ModelDefinition
 
       Resolve an alias, literal, or omitted environment model.
-
-
-
-   .. py:method:: to_llm_kwargs(tier_name: str | None) -> dict[str, Any]
-
-      Resolve client kwargs through shared credential handling.
 
 
 

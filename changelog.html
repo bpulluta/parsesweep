@@ -286,6 +286,7 @@
 <li class="toctree-l4"><a class="reference internal" href="autoapi/psweep/extraction/prepared_document/index.html">psweep.extraction.prepared_document</a></li>
 <li class="toctree-l4"><a class="reference internal" href="autoapi/psweep/extraction/provenance/index.html">psweep.extraction.provenance</a></li>
 <li class="toctree-l4"><a class="reference internal" href="autoapi/psweep/extraction/record_writer/index.html">psweep.extraction.record_writer</a></li>
+<li class="toctree-l4"><a class="reference internal" href="autoapi/psweep/extraction/request_params/index.html">psweep.extraction.request_params</a></li>
 <li class="toctree-l4"><a class="reference internal" href="autoapi/psweep/extraction/request_policy/index.html">psweep.extraction.request_policy</a></li>
 <li class="toctree-l4"><a class="reference internal" href="autoapi/psweep/extraction/roster/index.html">psweep.extraction.roster</a></li>
 <li class="toctree-l4"><a class="reference internal" href="autoapi/psweep/extraction/schema_utils/index.html">psweep.extraction.schema_utils</a></li>
@@ -374,6 +375,27 @@
 and this project adheres to <a class="reference external" href="https://semver.org/spec/v2.0.0.html">Semantic Versioning</a>.</p>
 <section id="unreleased">
 <h2><a class="reference external" href="https://github.com/bpulluta/parsesweep/compare/v2.0.1...HEAD">Unreleased</a><a class="headerlink" href="#unreleased" title="Link to this heading">¶</a></h2>
+<section id="added-per-alias-llm-request-params">
+<h3>Added (per-alias LLM request params)<a class="headerlink" href="#added-per-alias-llm-request-params" title="Link to this heading">¶</a></h3>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">models.&lt;alias&gt;</span></code> accepts either a model name or <code class="docutils literal notranslate"><span class="pre">{model,</span> <span class="pre">params}</span></code>. A non-empty
+profile is type-checked against the pinned SDK at load and checked against the
+resolved route before use, including combinations of options.</p></li>
+<li><p>Profiled requests are strict: they replace implicit generation defaults and
+never retry by stripping an authored temperature. Every stage using the alias
+sends its params, including protected endpoint requests.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">psweep</span> <span class="pre">run</span></code> (including <code class="docutils literal notranslate"><span class="pre">--validate-config</span></code>) checks all planned model roles
+before confirmation or stage execution. The run plan shows each profiled role’s params.</p></li>
+<li><p>This supersedes the <strong>different provider/model</strong> rule in “Changed (scope
+budgeting, explicit locator)” below: <code class="docutils literal notranslate"><span class="pre">pages.auto_locate.model</span></code> is still required
+and never inherited, but it may name the extraction alias or the same model at lower effort.</p></li>
+<li><p><strong>Cache impact:</strong> none for aliases without params; the locator relaxation changes no
+fingerprint. Changing a used profile re-extracts affected documents (paid),
+re-grades discovery if used for review/escalation (paid), re-runs reconciliation
+(paid) and rebuilds compiled tables (local), misses challenger or judge caches
+(paid), or re-transcribes audio (paid), according to the alias’s roles.</p></li>
+</ul>
+</section>
 <section id="fixed-crawl-chrome-and-fragment-links-malformed-links-targeting-hold-reasons">
 <h3>Fixed (crawl chrome and fragment links, malformed links, targeting hold reasons)<a class="headerlink" href="#fixed-crawl-chrome-and-fragment-links-malformed-links-targeting-hold-reasons" title="Link to this heading">¶</a></h3>
 <ul class="simple">
@@ -1544,6 +1566,7 @@ CLI, YAML config, and JSON-schema-driven extraction.</p>
             <ul>
 <li><a class="reference internal" href="#">Changelog</a><ul>
 <li><a class="reference internal" href="#unreleased">Unreleased</a><ul>
+<li><a class="reference internal" href="#added-per-alias-llm-request-params">Added (per-alias LLM request params)</a></li>
 <li><a class="reference internal" href="#fixed-crawl-chrome-and-fragment-links-malformed-links-targeting-hold-reasons">Fixed (crawl chrome and fragment links, malformed links, targeting hold reasons)</a></li>
 <li><a class="reference internal" href="#fixed-search-redirects-crawl-cap-ranking-malformed-review-grades-line-numbered-quotes">Fixed (search redirects, crawl cap ranking, malformed review grades, line-numbered quotes)</a></li>
 <li><a class="reference internal" href="#security-filelock-advisories">Security (filelock advisories)</a></li>

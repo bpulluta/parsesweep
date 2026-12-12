@@ -1,0 +1,45 @@
+psweep.extraction.request_params
+================================
+
+.. py:module:: psweep.extraction.request_params
+
+.. autoapi-nested-parse::
+
+   Validate authored generation options against the pinned SDK and provider route.
+
+
+
+Functions
+---------
+
+.. autoapisummary::
+
+   psweep.extraction.request_params.canonical
+   psweep.extraction.request_params.check_route
+   psweep.extraction.request_params.check_static
+   psweep.extraction.request_params.tunable_names
+
+
+Module Contents
+---------------
+
+.. py:function:: canonical(params: collections.abc.Mapping[str, Any]) -> str
+
+   Stable serialization shared by validation and request identities.
+
+
+.. py:function:: check_route(model: str, provider: str, params: collections.abc.Mapping[str, Any], *, proxy: bool) -> None
+
+   Check individual names and their composition once per effective request profile.
+
+
+.. py:function:: check_static(alias: str, params: collections.abc.Mapping[str, Any]) -> None
+
+   Reject unsupported names and incorrectly typed YAML before resolving routes.
+
+
+.. py:function:: tunable_names() -> frozenset[str]
+
+   Return SDK-typed generation options not reserved by ParseSweep.
+
+

@@ -32,6 +32,8 @@ Functions
 
 .. autoapisummary::
 
+   psweep.extraction.llm_client.litellm_provider
+   psweep.extraction.llm_client.litellm_route
    psweep.extraction.llm_client.prompt_schema
 
 
@@ -43,7 +45,7 @@ Module Contents
    One answered request: the first choice and its measured usage.
 
 
-.. py:class:: LLMClient(api_key: str | None = None, model: str = DEFAULT_MODEL, provider: str | None = None, azure_endpoint: str | None = None, azure_api_version: str | None = None, context_windows: dict[str, int] | None = None, base_url: str | None = None, timeout: int | None = None, reasoning_models: list[str] | None = None)
+.. py:class:: LLMClient(api_key: str | None = None, model: str = DEFAULT_MODEL, provider: str | None = None, azure_endpoint: str | None = None, azure_api_version: str | None = None, context_windows: dict[str, int] | None = None, base_url: str | None = None, timeout: int | None = None, reasoning_models: list[str] | None = None, params: dict[str, Any] | None = None)
 
    Universal LLM client for structured data extraction.
 
@@ -80,7 +82,7 @@ Module Contents
    :type timeout: int
 
 
-   .. py:method:: complete(messages: list[dict[str, Any]], *, before_request=None, admit: bool = False, **params: Any) -> Completion
+   .. py:method:: complete(messages: list[dict[str, Any]], *, before_request=None, admit: bool = False, defaults: dict[str, Any] | None = None, **params: Any) -> Completion
 
       Send one chat request and account for it.
 
@@ -127,6 +129,16 @@ Module Contents
 
 
       Return a thread-safe copy of the canonical physical-attempt counters.
+
+
+.. py:function:: litellm_provider(model: str, provider: str, *, proxy: bool = False) -> str
+
+   LiteLLM provider selected by the effective route, not the alias spelling.
+
+
+.. py:function:: litellm_route(model: str, provider: str, *, proxy: bool = False) -> str
+
+   Select the same transport for route validation and completion.
 
 
 .. py:function:: prompt_schema(schema: dict[str, Any]) -> dict[str, Any]
