@@ -15,6 +15,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   unchanged.
 - Cache impact: none. Cost is not part of any fingerprint or cache key.
 
+### Removed (legacy readers and deprecation notices)
+- `psweep check-schema` no longer reports `$metadata.compilation.deduplication`
+  or `$metadata.compilation.value_typing` as deprecated. No runtime code reads
+  either key; deduplication lives in `$metadata.identity.deduplication` and
+  vocabularies in `properties[*].enum`.
+- `run_accounting.json` extraction accounting for a standalone directory
+  without run manifests (`historical_unverified`) no longer emits
+  `merged_conflict_fields` or `avg_input_chars`. They came from a record `notes`
+  marker and `processing_metrics.input_chars`, which no extraction ever wrote and
+  the extraction record contract does not allow. No cache or re-extraction
+  impact.
+
 ### Changed (an unreadable page chosen by automatic page targeting no longer blocks reuse)
 - Automatic page targeting can select a page no parser can read, such as a
   section title slide drawn as an image. Such a record was `parser_partial`, so

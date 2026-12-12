@@ -735,12 +735,6 @@ def check_schema_cmd(schema_path: str):
         else:
             status_item("info", "No deduplication config (optional in starter schemas)")
 
-        if isinstance(compilation_metadata.get("deduplication"), dict):
-            issues.append(
-                "$metadata.compilation.deduplication is deprecated; "
-                "move it to $metadata.identity.deduplication"
-            )
-
         # Enforce a clean ownership boundary to reduce user confusion.
         if isinstance(compilation_metadata.get("output"), dict):
             warnings.append(
@@ -751,11 +745,6 @@ def check_schema_cmd(schema_path: str):
             warnings.append(
                 "$metadata.compilation.normalization is runtime-owned and should be "
                 "moved to config/<domain>/run.yaml under compilation.normalization"
-            )
-        if isinstance(compilation_metadata.get("value_typing"), dict):
-            warnings.append(
-                "$metadata.compilation.value_typing is deprecated; "
-                "keep vocabularies in schema properties[*].enum"
             )
     else:
         issues.append("Missing $metadata section (required for the modernized runtime)")
