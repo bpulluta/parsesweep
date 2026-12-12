@@ -402,24 +402,30 @@
 </section>
 <section id="fast-iteration-loop">
 <h3>Fast Iteration Loop<a class="headerlink" href="#fast-iteration-loop" title="Link to this heading">¶</a></h3>
-<p>Use a short loop while evolving a schema:</p>
+<p>Use a short loop while evolving a schema. Create your own
+<code class="docutils literal notranslate"><span class="pre">config/my_domain/schema.json</span></code> and place a few documents in
+<code class="docutils literal notranslate"><span class="pre">documents/my_domain/</span></code> first; those paths are illustrative, not bundled data.
+An explicit <code class="docutils literal notranslate"><span class="pre">--domain</span> <span class="pre">my_domain</span></code> keeps the sample’s output paths consistent:</p>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="c1"># 1. Validate schema structure</span>
-pixi<span class="w"> </span>run<span class="w"> </span>psweep<span class="w"> </span>check-schema<span class="w"> </span>config/my_domain/schema.json
+pixi<span class="w"> </span>run<span class="w"> </span>--locked<span class="w"> </span>psweep<span class="w"> </span>check-schema<span class="w"> </span>config/my_domain/schema.json
 
 <span class="c1"># 2. Extract a tiny sample</span>
-pixi<span class="w"> </span>run<span class="w"> </span>psweep<span class="w"> </span>extract<span class="w"> </span>documents/sample/<span class="w"> </span><span class="se">\</span>
+pixi<span class="w"> </span>run<span class="w"> </span>--locked<span class="w"> </span>psweep<span class="w"> </span>extract<span class="w"> </span>documents/my_domain/<span class="w"> </span><span class="se">\</span>
 <span class="w">  </span>--schema<span class="w"> </span>config/my_domain/schema.json<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--domain<span class="w"> </span>my_domain<span class="w"> </span><span class="se">\</span>
 <span class="w">  </span>-n<span class="w"> </span><span class="m">2</span><span class="w"> </span><span class="se">\</span>
 <span class="w">  </span>--fresh
 
 <span class="c1"># 3. Consolidate the sample</span>
-pixi<span class="w"> </span>run<span class="w"> </span>psweep<span class="w"> </span>compile<span class="w"> </span>outputs/sample/extracted/<span class="w"> </span><span class="se">\</span>
+pixi<span class="w"> </span>run<span class="w"> </span>--locked<span class="w"> </span>psweep<span class="w"> </span>compile<span class="w"> </span>outputs/my_domain/extracted/<span class="w"> </span><span class="se">\</span>
 <span class="w">  </span>--schema<span class="w"> </span>config/my_domain/schema.json<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--domain<span class="w"> </span>my_domain<span class="w"> </span><span class="se">\</span>
 <span class="w">  </span>--verbose
 
 <span class="c1"># 4. Preview deduplication before writing outputs</span>
-pixi<span class="w"> </span>run<span class="w"> </span>psweep<span class="w"> </span>compile<span class="w"> </span>outputs/sample/extracted/<span class="w"> </span><span class="se">\</span>
+pixi<span class="w"> </span>run<span class="w"> </span>--locked<span class="w"> </span>psweep<span class="w"> </span>compile<span class="w"> </span>outputs/my_domain/extracted/<span class="w"> </span><span class="se">\</span>
 <span class="w">  </span>--schema<span class="w"> </span>config/my_domain/schema.json<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--domain<span class="w"> </span>my_domain<span class="w"> </span><span class="se">\</span>
 <span class="w">  </span>--dry-run<span class="w"> </span><span class="se">\</span>
 <span class="w">  </span>--report-format<span class="w"> </span>json<span class="w"> </span><span class="se">\</span>
 <span class="w">  </span>--fail-on-suspicious<span class="w"> </span>high
@@ -583,7 +589,9 @@ pixi<span class="w"> </span>run<span class="w"> </span>psweep<span class="w"> </
 <hr class="docutils" />
 <section id="the-golden-rule-main-array-rows">
 <h2>The Golden Rule: Main Array = Rows<a class="headerlink" href="#the-golden-rule-main-array-rows" title="Link to this heading">¶</a></h2>
-<p>The array specified in <code class="docutils literal notranslate"><span class="pre">$metadata.extraction.main_data_array</span></code> becomes rows in your spreadsheet.</p>
+<p>The array specified in <code class="docutils literal notranslate"><span class="pre">$metadata.extraction.main_data_array</span></code> defines the
+records to compile. Each item becomes a row unless a nested row array is
+selected or roster mode combines records by target.</p>
 <p><strong>Example:</strong></p>
 <div class="highlight-json notranslate"><div class="highlight"><pre><span></span><span class="p">{</span>
 <span class="w">  </span><span class="nt">"$metadata"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
@@ -613,8 +621,10 @@ pixi<span class="w"> </span>run<span class="w"> </span>psweep<span class="w"> </
 <hr class="docutils" />
 <section id="how-rows-and-columns-are-built">
 <h2>How Rows and Columns Are Built<a class="headerlink" href="#how-rows-and-columns-are-built" title="Link to this heading">¶</a></h2>
-<p>Compilation turns every <code class="docutils literal notranslate"><span class="pre">main_data_array</span></code> item into one row; columns keep the
-schema field names.</p>
+<p>In item mode, compilation starts with <code class="docutils literal notranslate"><span class="pre">main_data_array</span></code> items and applies the
+row-array rules below. Column labels use schema titles where set, otherwise
+field names. Roster mode instead combines records into one row per target
+(see <a class="reference internal" href="../config-reference.html#compilation"><span class="std std-ref">Compilation</span></a>).</p>
 <ul class="simple">
 <li><p><strong>Context objects</strong> listed in <code class="docutils literal notranslate"><span class="pre">context_objects</span></code> are copied into every row.</p></li>
 <li><p><strong>Nested objects</strong> become <code class="docutils literal notranslate"><span class="pre">parent_child</span></code> columns (<code class="docutils literal notranslate"><span class="pre">location.county</span></code> →
@@ -969,7 +979,7 @@ fields, guard the negated branch with <code class="docutils literal notranslate"
 <h2>Testing Your Schema<a class="headerlink" href="#testing-your-schema" title="Link to this heading">¶</a></h2>
 <section id="validate-schema-structure">
 <h3>1. Validate Schema Structure<a class="headerlink" href="#validate-schema-structure" title="Link to this heading">¶</a></h3>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>pixi<span class="w"> </span>run<span class="w"> </span>psweep<span class="w"> </span>check-schema<span class="w"> </span>config/your_domain/schema.json
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>pixi<span class="w"> </span>run<span class="w"> </span>--locked<span class="w"> </span>psweep<span class="w"> </span>check-schema<span class="w"> </span>config/my_domain/schema.json
 </pre></div>
 </div>
 <p>Checks for:</p>
@@ -980,14 +990,16 @@ fields, guard the negated branch with <code class="docutils literal notranslate"
 </section>
 <section id="test-on-sample-documents">
 <h3>2. Test on Sample Documents<a class="headerlink" href="#test-on-sample-documents" title="Link to this heading">¶</a></h3>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="c1"># Extract 1-2 sample documents</span>
-pixi<span class="w"> </span>run<span class="w"> </span>psweep<span class="w"> </span>extract<span class="w"> </span>documents/samples/<span class="w"> </span><span class="se">\</span>
-<span class="w">  </span>--schema<span class="w"> </span>config/your_domain/schema.json<span class="w"> </span><span class="se">\</span>
+<p>Use your own schema and sample documents from the
+<a class="reference internal" href="#fast-iteration-loop">iteration loop</a>.</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="c1"># Extract 1-2 of your sample documents</span>
+pixi<span class="w"> </span>run<span class="w"> </span>--locked<span class="w"> </span>psweep<span class="w"> </span>extract<span class="w"> </span>documents/my_domain/<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--schema<span class="w"> </span>config/my_domain/schema.json<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--domain<span class="w"> </span>my_domain<span class="w"> </span><span class="se">\</span>
 <span class="w">  </span>--limit<span class="w"> </span><span class="m">2</span>
 
-<span class="c1"># Review JSON outputs</span>
-ls<span class="w"> </span>-la<span class="w"> </span>outputs/samples/extracted/
-cat<span class="w"> </span>outputs/samples/extracted/sample_001.json
+<span class="c1"># List the actual records; filenames follow the input documents</span>
+ls<span class="w"> </span>-la<span class="w"> </span>outputs/my_domain/extracted/
 </pre></div>
 </div>
 <p>Check:</p>
@@ -1000,12 +1012,13 @@ cat<span class="w"> </span>outputs/samples/extracted/sample_001.json
 <section id="test-consolidation">
 <h3>3. Test Consolidation<a class="headerlink" href="#test-consolidation" title="Link to this heading">¶</a></h3>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="c1"># Consolidate to Excel/CSV</span>
-pixi<span class="w"> </span>run<span class="w"> </span>psweep<span class="w"> </span>compile<span class="w"> </span>outputs/samples/extracted/
-
-<span class="c1"># Review outputs</span>
-open<span class="w"> </span>outputs/samples/compiled/samples.xlsx
+pixi<span class="w"> </span>run<span class="w"> </span>--locked<span class="w"> </span>psweep<span class="w"> </span>compile<span class="w"> </span>outputs/my_domain/extracted/<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--schema<span class="w"> </span>config/my_domain/schema.json<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--domain<span class="w"> </span>my_domain
 </pre></div>
 </div>
+<p>Open the generated <code class="docutils literal notranslate"><span class="pre">outputs/my_domain/compiled/my_domain.xlsx</span></code> in your
+spreadsheet application, or inspect the corresponding CSV.</p>
 <p>Verify:</p>
 <ul class="simple">
 <li><p>Correct number of rows</p></li>
@@ -1028,17 +1041,20 @@ open<span class="w"> </span>outputs/samples/compiled/samples.xlsx
 <hr class="docutils" />
 <section id="value-typing-and-obligation-classification">
 <h2>Value Typing and Obligation Classification<a class="headerlink" href="#value-typing-and-obligation-classification" title="Link to this heading">¶</a></h2>
+<p>The following is an optional schema-design example, not a required ParseSweep
+field vocabulary. Adapt the fields and enums to the data contract you need;
+express required values and constraints in your schema.</p>
 <p>Regulatory extraction schemas (ordinances, permits, tariffs) share a common
 problem: a single free-text <code class="docutils literal notranslate"><span class="pre">value</span></code> field ends up carrying <em>four different kinds
 of information at once</em> — what is regulated, how much, how binding it is, and
 under what circumstances. That overloading destroys comparability and dedup.</p>
-<p>The fix is to decompose every requirement row on <strong>four axes</strong>:</p>
+<p>One approach is to decompose requirement rows on <strong>four axes</strong>, with supporting evidence:</p>
 <div class="table-wrapper colwidths-auto docutils container">
 <table class="docutils align-default">
 <thead>
 <tr class="row-odd"><th class="head"><p>Axis</p></th>
 <th class="head"><p>Question</p></th>
-<th class="head"><p>Canonical fields</p></th>
+<th class="head"><p>Example fields</p></th>
 </tr>
 </thead>
 <tbody>
@@ -1067,7 +1083,7 @@ under what circumstances. That overloading destroys comparability and dedup.</p>
 </div>
 <section id="the-three-classification-fields">
 <h3>The three classification fields<a class="headerlink" href="#the-three-classification-fields" title="Link to this heading">¶</a></h3>
-<p><strong><code class="docutils literal notranslate"><span class="pre">value_category</span></code></strong> (required, <code class="docutils literal notranslate"><span class="pre">[&quot;quantitative&quot;,</span> <span class="pre">&quot;qualitative&quot;]</span></code>)</p>
+<p><strong><code class="docutils literal notranslate"><span class="pre">value_category</span></code></strong> (required in this example, <code class="docutils literal notranslate"><span class="pre">[&quot;quantitative&quot;,</span> <span class="pre">&quot;qualitative&quot;]</span></code>)</p>
 <ul class="simple">
 <li><p><code class="docutils literal notranslate"><span class="pre">quantitative</span></code>: a measurable magnitude lives in <code class="docutils literal notranslate"><span class="pre">value</span></code> (distance, dBA, acres,
 MW, hours, %, $).</p></li>
@@ -1093,7 +1109,7 @@ qualitative item can be required.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">enumerated</span></code> — a discrete set of allowed values; use with <code class="docutils literal notranslate"><span class="pre">applicable_values</span></code>.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">null</span></code> — qualitative requirements (present / absent).</p></li>
 </ul>
-<p><strong><code class="docutils literal notranslate"><span class="pre">obligation</span></code></strong> (required, <code class="docutils literal notranslate"><span class="pre">[&quot;required&quot;,&quot;prohibited&quot;,&quot;conditional&quot;,&quot;allowed&quot;,&quot;recommended&quot;,&quot;informational&quot;]</span></code>)</p>
+<p><strong><code class="docutils literal notranslate"><span class="pre">obligation</span></code></strong> (required in this example, <code class="docutils literal notranslate"><span class="pre">[&quot;required&quot;,&quot;prohibited&quot;,&quot;conditional&quot;,&quot;allowed&quot;,&quot;recommended&quot;,&quot;informational&quot;]</span></code>)</p>
 <p>Classify from the governing clause, with these normalization rules:</p>
 <ul class="simple">
 <li><p>For <strong>quantitative limits/setbacks/windows</strong>, use <code class="docutils literal notranslate"><span class="pre">obligation</span> <span class="pre">=</span> <span class="pre">&quot;required&quot;</span></code> and encode direction in <code class="docutils literal notranslate"><span class="pre">value_interpretation</span></code> (<code class="docutils literal notranslate"><span class="pre">minimum</span></code> / <code class="docutils literal notranslate"><span class="pre">maximum</span></code> / <code class="docutils literal notranslate"><span class="pre">range</span></code>) even when wording is negative (“shall not exceed”, “shall not be within”).</p></li>
@@ -1215,10 +1231,9 @@ If it exceeds 50 words, quote the operative head, insert ‘…’, then the tai
 <hr class="docutils" />
 <section id="cross-domain-consistency-guidelines">
 <h2>Cross-Domain Consistency Guidelines<a class="headerlink" href="#cross-domain-consistency-guidelines" title="Link to this heading">¶</a></h2>
-<p>Regulatory domains (ordinances, permits and codes in any sector) share the same
-requirement-row shape. Keeping field <strong>names and semantics identical</strong> across
-domains lets one compilation and dedup path serve every domain, and lets
-analysts compare across domains.</p>
+<p>Related regulatory domains can share a requirement-row shape. Consistent field
+names and semantics help analysts compare them, but ParseSweep reads each
+domain’s schema and does not require the example vocabulary below.</p>
 <section id="schema-hardening-conventions-recommended-across-all-regulatory-domains">
 <h3>Schema hardening conventions (recommended across all regulatory domains)<a class="headerlink" href="#schema-hardening-conventions-recommended-across-all-regulatory-domains" title="Link to this heading">¶</a></h3>
 <p>These conventions improve precision/recall <strong>without adding domain-specific runtime code</strong>:</p>
@@ -1243,23 +1258,24 @@ analysts compare across domains.</p>
 <li><p>Config: model tiers, discovery, and compilation output.</p></li>
 </ul>
 </li>
-<li><p><strong>Treat output shape drift as a first-class contract failure.</strong></p>
+<li><p><strong>Treat output shape drift as a contract issue.</strong></p>
 <ul class="simple">
-<li><p><code class="docutils literal notranslate"><span class="pre">main_data_array</span></code> is contractually an array; if provider output drifts
-(e.g., object-map keyed by <code class="docutils literal notranslate"><span class="pre">&quot;0&quot;</span></code>, <code class="docutils literal notranslate"><span class="pre">&quot;1&quot;</span></code>), normalize deterministically in
-runtime and log it.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">main_data_array</span></code> is contractually an array. Inspect extraction diagnostics
+when provider output has the wrong shape rather than weakening the schema
+to accept an unintended structure.</p></li>
 </ul>
 </li>
 </ol>
 </section>
-<section id="canonical-requirement-row-fields-universal-same-name-in-every-domain">
-<h3>Canonical requirement-row fields (universal — same name in every domain)<a class="headerlink" href="#canonical-requirement-row-fields-universal-same-name-in-every-domain" title="Link to this heading">¶</a></h3>
+<section id="example-requirement-row-fields">
+<h3>Example requirement-row fields<a class="headerlink" href="#example-requirement-row-fields" title="Link to this heading">¶</a></h3>
+<p>The required markers below describe this example design, not runtime requirements.</p>
 <div class="table-wrapper colwidths-auto docutils container">
 <table class="docutils align-default">
 <thead>
 <tr class="row-odd"><th class="head"><p>Field</p></th>
 <th class="head"><p>Type</p></th>
-<th class="head"><p>Required</p></th>
+<th class="head"><p>Required in this example</p></th>
 <th class="head"><p>Axis</p></th>
 <th class="head"><p>Notes</p></th>
 </tr>
@@ -1269,7 +1285,7 @@ runtime and log it.</p></li>
 <td><p>string (enum)</p></td>
 <td><p>✅</p></td>
 <td><p>WHAT</p></td>
-<td><p>Domain-specific <strong>enum values</strong>, universal field name</p></td>
+<td><p>Domain-specific enum values</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">specific_subject</span></code></p></td>
 <td><p>string | null</p></td>
@@ -1359,7 +1375,7 @@ runtime and log it.</p></li>
 <td><p>string | null</p></td>
 <td><p></p></td>
 <td><p>EVIDENCE</p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">trigger</span> <span class="pre">→</span> <span class="pre">label</span></code>, hidden from output by default</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">trigger</span> <span class="pre">→</span> <span class="pre">label</span></code>; exclude with <code class="docutils literal notranslate"><span class="pre">compilation.output.exclude_fields</span></code> if not wanted in the table</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">section</span></code></p></td>
 <td><p>string | null</p></td>
@@ -1377,21 +1393,21 @@ runtime and log it.</p></li>
 </table>
 </div>
 </section>
-<section id="what-varies-per-domain-vs-what-is-universal">
-<h3>What varies per domain vs. what is universal<a class="headerlink" href="#what-varies-per-domain-vs-what-is-universal" title="Link to this heading">¶</a></h3>
+<section id="what-to-adapt-per-domain">
+<h3>What to adapt per domain<a class="headerlink" href="#what-to-adapt-per-domain" title="Link to this heading">¶</a></h3>
 <ul class="simple">
-<li><p><strong>Varies per domain:</strong> the <code class="docutils literal notranslate"><span class="pre">feature</span></code> <strong>enum values</strong>; the domain-specific
-<strong>examples</strong> inside each field description; <code class="docutils literal notranslate"><span class="pre">document_applicability</span></code> gate fields;
-<code class="docutils literal notranslate"><span class="pre">jurisdiction</span></code> / identifier structure; <code class="docutils literal notranslate"><span class="pre">$metadata.domain</span></code> and <code class="docutils literal notranslate"><span class="pre">version</span></code>.</p></li>
-<li><p><strong>Universal (do not rename):</strong> every field <strong>name</strong> above, the
-<code class="docutils literal notranslate"><span class="pre">value_category</span></code> / <code class="docutils literal notranslate"><span class="pre">value_interpretation</span></code> / <code class="docutils literal notranslate"><span class="pre">obligation</span></code> vocabularies (defined
-in <code class="docutils literal notranslate"><span class="pre">properties[*].enum</span></code>), and the canonical <code class="docutils literal notranslate"><span class="pre">key_fields</span></code> / <code class="docutils literal notranslate"><span class="pre">ignore_fields</span></code> in
+<li><p>Choose business-field names, enum values, identifiers and field descriptions
+for your domain. Keep them consistent across domains only when you need that
+comparability.</p></li>
+<li><p>Keep deduplication field paths consistent with the schema you actually wrote.
+Vocabularies belong in <code class="docutils literal notranslate"><span class="pre">properties[*].enum</span></code>; identity settings belong in
 <code class="docutils literal notranslate"><span class="pre">$metadata.identity.deduplication</span></code>.</p></li>
 </ul>
 </section>
-<section id="canonical-metadata-blocks">
-<h3>Canonical <code class="docutils literal notranslate"><span class="pre">$metadata</span></code> blocks<a class="headerlink" href="#canonical-metadata-blocks" title="Link to this heading">¶</a></h3>
-<p>Use the same dedup keys in every regulatory domain (vocabularies belong in <code class="docutils literal notranslate"><span class="pre">properties[*].enum</span></code>, not in <code class="docutils literal notranslate"><span class="pre">$metadata</span></code>):</p>
+<section id="example-deduplication-settings">
+<h3>Example deduplication settings<a class="headerlink" href="#example-deduplication-settings" title="Link to this heading">¶</a></h3>
+<p>For the example fields above, the following keys distinguish requirement rows.
+Adapt them to your schema’s identity rules:</p>
 <div class="highlight-json notranslate"><div class="highlight"><pre><span></span><span class="nt">"deduplication"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
 <span class="w">  </span><span class="nt">"key_fields"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"feature"</span><span class="p">,</span><span class="w"> </span><span class="s2">"specific_subject"</span><span class="p">,</span><span class="w"> </span><span class="s2">"applies_to"</span><span class="p">,</span><span class="w"> </span><span class="s2">"value_category"</span><span class="p">,</span><span class="w"> </span><span class="s2">"value"</span><span class="p">,</span><span class="w"> </span><span class="s2">"value_interpretation"</span><span class="p">,</span><span class="w"> </span><span class="s2">"units"</span><span class="p">,</span><span class="w"> </span><span class="s2">"obligation"</span><span class="p">,</span><span class="w"> </span><span class="s2">"condition"</span><span class="p">],</span>
 <span class="w">  </span><span class="nt">"ignore_fields"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"source_verbatim"</span><span class="p">,</span><span class="w"> </span><span class="s2">"summary"</span><span class="p">,</span><span class="w"> </span><span class="s2">"reasoning"</span><span class="p">,</span><span class="w"> </span><span class="s2">"notes"</span><span class="p">,</span><span class="w"> </span><span class="s2">"applicable_values"</span><span class="p">,</span><span class="w"> </span><span class="s2">"range_low"</span><span class="p">,</span><span class="w"> </span><span class="s2">"range_high"</span><span class="p">]</span>
@@ -1399,25 +1415,27 @@ in <code class="docutils literal notranslate"><span class="pre">properties[*].en
 </pre></div>
 </div>
 <blockquote>
-<div><p>Jurisdiction context (state / county / subdivision) does <strong>not</strong> need to be in
-<code class="docutils literal notranslate"><span class="pre">key_fields</span></code> — compilation automatically groups by jurisdiction and never merges
-rows across jurisdictions. <code class="docutils literal notranslate"><span class="pre">ignore_fields</span></code> may omit <code class="docutils literal notranslate"><span class="pre">summary</span></code> for a domain that
-has no summary field.</p>
+<div><p>Compilation does not infer jurisdiction boundaries. If identical requirement
+rows in different jurisdictions must remain separate, include their identifier
+fields in <code class="docutils literal notranslate"><span class="pre">key_fields</span></code> or explicitly declare
+<code class="docutils literal notranslate"><span class="pre">$metadata.identity.deduplication.partition_fields</span></code> using paths in your schema
+(for example <code class="docutils literal notranslate"><span class="pre">[&quot;jurisdiction.state&quot;,</span> <span class="pre">&quot;jurisdiction.county&quot;]</span></code>).
+<code class="docutils literal notranslate"><span class="pre">ignore_fields</span></code> may omit <code class="docutils literal notranslate"><span class="pre">summary</span></code> for a domain that has no summary field.</p>
 </div></blockquote>
 </section>
 <section id="creating-a-new-regulatory-domain-schema">
 <h3>Creating a new regulatory domain schema<a class="headerlink" href="#creating-a-new-regulatory-domain-schema" title="Link to this heading">¶</a></h3>
 <ol class="arabic simple">
 <li><p>Copy <code class="docutils literal notranslate"><span class="pre">config/example/schema.json</span></code>, name its main array <code class="docutils literal notranslate"><span class="pre">requirements</span></code>, and
-give its items the canonical fields above.</p></li>
+give its items the fields your domain needs.</p></li>
 <li><p>Define the <code class="docutils literal notranslate"><span class="pre">feature</span></code> enum with your domain’s standardized features.</p></li>
 <li><p>Write domain-specific <strong>examples</strong> into the descriptions of <code class="docutils literal notranslate"><span class="pre">specific_subject</span></code>,
 <code class="docutils literal notranslate"><span class="pre">applies_to</span></code>, <code class="docutils literal notranslate"><span class="pre">condition</span></code>, and <code class="docutils literal notranslate"><span class="pre">requirement_description</span></code>, following the
 prompt instructions above.</p></li>
-<li><p>Set <code class="docutils literal notranslate"><span class="pre">$metadata.domain</span></code> and <code class="docutils literal notranslate"><span class="pre">version</span></code>, and use the canonical <code class="docutils literal notranslate"><span class="pre">key_fields</span></code> and
-<code class="docutils literal notranslate"><span class="pre">ignore_fields</span></code> above in <code class="docutils literal notranslate"><span class="pre">$metadata.identity.deduplication</span></code>.</p></li>
-<li><p>Add <code class="docutils literal notranslate"><span class="pre">document_applicability</span></code> and <code class="docutils literal notranslate"><span class="pre">jurisdiction</span></code> gate fields for the domain.</p></li>
-<li><p>Validate: <code class="docutils literal notranslate"><span class="pre">pixi</span> <span class="pre">run</span> <span class="pre">psweep</span> <span class="pre">check-schema</span> <span class="pre">config/&lt;domain&gt;/schema.json</span></code>.</p></li>
+<li><p>Set <code class="docutils literal notranslate"><span class="pre">$metadata.domain</span></code> and <code class="docutils literal notranslate"><span class="pre">version</span></code>, and define <code class="docutils literal notranslate"><span class="pre">key_fields</span></code>,
+<code class="docutils literal notranslate"><span class="pre">partition_fields</span></code> and <code class="docutils literal notranslate"><span class="pre">ignore_fields</span></code> for your schema’s row identity.</p></li>
+<li><p>Add applicability and jurisdiction fields if the domain needs them.</p></li>
+<li><p>Validate: <code class="docutils literal notranslate"><span class="pre">pixi</span> <span class="pre">run</span> <span class="pre">--locked</span> <span class="pre">psweep</span> <span class="pre">check-schema</span> <span class="pre">config/&lt;domain&gt;/schema.json</span></code>.</p></li>
 </ol>
 </section>
 </section>
@@ -1478,11 +1496,11 @@ these shapes:</p>
 <tr class="row-odd"><td><p><strong><code class="docutils literal notranslate"><span class="pre">main_data_array</span></code></strong></p></td>
 <td><p>Becomes spreadsheet rows - choose entity level carefully</p></td>
 </tr>
-<tr class="row-even"><td><p><strong>Nested arrays ≤15 items</strong></p></td>
-<td><p>Expands to columns (good for analysis)</p></td>
+<tr class="row-even"><td><p><strong>Arrays of primitives</strong></p></td>
+<td><p>One comma-joined cell</p></td>
 </tr>
-<tr class="row-odd"><td><p><strong>Nested arrays &gt;15 items</strong></p></td>
-<td><p>Summarizes to text (good for context)</p></td>
+<tr class="row-odd"><td><p><strong>Nested object arrays</strong></p></td>
+<td><p>Select one row array to expand; other arrays remain compact JSON</p></td>
 </tr>
 <tr class="row-even"><td><p><strong>Field consistency</strong></p></td>
 <td><p>Same fields across items → clean expansion</p></td>
@@ -1503,10 +1521,10 @@ these shapes:</p>
 <td><p>Decompose rows on 4 axes: WHAT / HOW MUCH / HOW BINDING / WHEN·WHERE</p></td>
 </tr>
 <tr class="row-even"><td><p><strong><code class="docutils literal notranslate"><span class="pre">value_category</span></code> / <code class="docutils literal notranslate"><span class="pre">obligation</span></code></strong></p></td>
-<td><p>Required classifier fields for regulatory schemas</p></td>
+<td><p>Optional design pattern; declare required fields in your own schema</p></td>
 </tr>
 <tr class="row-odd"><td><p><strong>Cross-domain consistency</strong></p></td>
-<td><p>Keep canonical field names identical across domains; vary only <code class="docutils literal notranslate"><span class="pre">feature</span></code> enums + examples</p></td>
+<td><p>Align names and semantics where comparisons need them; runtime follows each schema</p></td>
 </tr>
 </tbody>
 </table>
@@ -1639,9 +1657,9 @@ these shapes:</p>
 </li>
 <li><a class="reference internal" href="#cross-domain-consistency-guidelines">Cross-Domain Consistency Guidelines</a><ul>
 <li><a class="reference internal" href="#schema-hardening-conventions-recommended-across-all-regulatory-domains">Schema hardening conventions (recommended across all regulatory domains)</a></li>
-<li><a class="reference internal" href="#canonical-requirement-row-fields-universal-same-name-in-every-domain">Canonical requirement-row fields (universal — same name in every domain)</a></li>
-<li><a class="reference internal" href="#what-varies-per-domain-vs-what-is-universal">What varies per domain vs. what is universal</a></li>
-<li><a class="reference internal" href="#canonical-metadata-blocks">Canonical <code class="docutils literal notranslate"><span class="pre">$metadata</span></code> blocks</a></li>
+<li><a class="reference internal" href="#example-requirement-row-fields">Example requirement-row fields</a></li>
+<li><a class="reference internal" href="#what-to-adapt-per-domain">What to adapt per domain</a></li>
+<li><a class="reference internal" href="#example-deduplication-settings">Example deduplication settings</a></li>
 <li><a class="reference internal" href="#creating-a-new-regulatory-domain-schema">Creating a new regulatory domain schema</a></li>
 </ul>
 </li>

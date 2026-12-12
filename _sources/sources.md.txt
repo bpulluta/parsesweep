@@ -5,6 +5,12 @@ pipeline serves search results, exports, listings, code hosts and recordings.
 Pick the pattern that matches where your data lives; keys are defined in the
 [Configuration Reference](config-reference.md).
 
+The snippets below are partial configurations, not ready-to-run domains.
+Replace illustrative URLs, query fields and model names with sources and
+models you can access, and supply your own schema and target inputs.
+For a complete checked-in configuration, use the
+[bundled example](getting-started.md#3-run-the-example).
+
 ## 1. Search → direct document
 
 The document is one search away (a tariff PDF, an ordinance).
@@ -95,8 +101,9 @@ extraction:
 ffmpeg comes with the pixi environment (run ParseSweep through `pixi run`).
 Each recording is transcoded to mono 16 kHz audio and cut into ~5-minute chunks
 at the quietest moment; chunks are transcribed in parallel and every chunk
-starts with an exact `[hh:mm:ss]` offset, so quotes point to a time. Measured
-cost is about **$0.22 per audio hour**. The transcript is cached beside the
+starts with an exact `[hh:mm:ss]` offset, so quotes point to a time.
+Cost depends on the transcription model, provider pricing, recording length
+and retries; there is no fixed per-hour price. The transcript is cached beside the
 recording in `.text/<filename>.txt` (under `outputs/<domain>/discovered/curated/…`
 for discovered recordings), so each file is transcribed once. Document review
 never pays to transcribe. On a first run, recordings have no transcript yet and

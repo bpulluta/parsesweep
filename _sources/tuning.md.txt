@@ -13,8 +13,9 @@ addresses it; defaults and exact rules are in the
 2. **Run a slice:** `psweep run --config … -n 3`, then
    `psweep validate --config …`: a `-n` run skips validation, and validate
    reports stale while other targets' curated documents await extraction.
-   Re-runs of the slice are cheap: searches and grades are cached, and
-   unchanged documents are reused, also by the full run.
+   Re-runs can reuse searches, grades and verified unchanged documents,
+   also in the full run. Failed or incomplete work and changed inputs can
+   still incur charges.
 3. **Measure:**
    - cost per stage in `compiled/run_accounting.json`,
    - discovery quality in `review.csv`,
@@ -155,8 +156,10 @@ to log each request's size, response time and token counts.
   batch beforehand with the configured `extraction.model`; it counts the
   documents extraction would read, and ignores reuse, targeting, review and
   search spend.
-- Re-runs reuse verified work and make no model calls for unchanged inputs.
-  Per-stage costs are in `outputs/<domain>/compiled/run_accounting.json`.
+- Re-runs reuse verified complete work. Incomplete records, changed inputs or
+  settings, and `--fresh` can trigger paid work again. Per-stage known costs and
+  unpriced-call counts are in `outputs/<domain>/compiled/run_accounting.json`;
+  compare them with provider billing rather than treating them as an invoice.
 - `psweep run --yes` skips the confirmation prompt for unattended runs.
 - Settle `extraction.timeout_seconds` and `pages.auto_locate.save_discovered`
   before a large run: they are part of the extraction reuse fingerprint, so

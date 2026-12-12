@@ -371,9 +371,10 @@
           <section id="parsesweep">
 <h1>ParseSweep<a class="headerlink" href="#parsesweep" title="Link to this heading">¶</a></h1>
 <p><strong>Find documents, extract schema-defined data with an LLM, and compile it into one table.</strong></p>
-<p>ParseSweep turns a list of targets into a spreadsheet with one row per target.
-A JSON schema defines <em>what</em> to extract; one <code class="docutils literal notranslate"><span class="pre">run.yaml</span></code> per domain defines
-<em>how</em> every stage runs.</p>
+<p>ParseSweep compiles schema-defined records into a spreadsheet. Roster mode
+produces one row per target; other schemas can produce multiple records per
+document. A JSON schema defines <em>what</em> to extract; one <code class="docutils literal notranslate"><span class="pre">run.yaml</span></code> per domain
+defines <em>how</em> every stage runs.</p>
 <div class="highlight-text notranslate"><div class="highlight"><pre><span></span>discover  →  extract  →  compile  →  validate
 web/sources  JSON per     one table     models and
 → documents  document     per domain    references

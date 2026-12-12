@@ -384,7 +384,7 @@ pixi<span class="w"> </span>install<span class="w"> </span>--locked
 <section id="credentials">
 <h2>2. Credentials<a class="headerlink" href="#credentials" title="Link to this heading">¶</a></h2>
 <p>Credentials live in <code class="docutils literal notranslate"><span class="pre">.env</span></code> in the project root (or the environment), never in
-YAML. Copy <code class="docutils literal notranslate"><span class="pre">.env.example</span></code>, or let <code class="docutils literal notranslate"><span class="pre">pixi</span> <span class="pre">run</span> <span class="pre">psweep</span> <span class="pre">init</span></code> write an OpenAI or
+YAML. Copy <code class="docutils literal notranslate"><span class="pre">.env.example</span></code>, or let <code class="docutils literal notranslate"><span class="pre">pixi</span> <span class="pre">run</span> <span class="pre">--locked</span> <span class="pre">psweep</span> <span class="pre">init</span></code> write an OpenAI or
 Azure key.</p>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="c1"># .env</span>
 <span class="c1"># exactly one LLM provider, for extraction, review and validation:</span>
@@ -396,13 +396,28 @@ Azure key.</p>
 <span class="nv">SERPAPI_API_KEY</span><span class="o">=</span>your-serpapi-key<span class="w">       </span><span class="c1"># only for web search (discovery queries)</span>
 </pre></div>
 </div>
+<p>Choose a model your provider account or endpoint serves. If the config does
+not name one, the provider default is used; see
+<a class="reference internal" href="config-reference.html#environment-variables"><span class="std std-ref">Environment variables</span></a> for overrides.
+The examples do not require a maintainer’s proxy or private model deployment.</p>
 </section>
 <section id="run-the-example">
 <h2>3. Run the example<a class="headerlink" href="#run-the-example" title="Link to this heading">¶</a></h2>
-<p><code class="docutils literal notranslate"><span class="pre">config/example/</span></code> is a complete domain: three counties and their solar permit
-pages in <code class="docutils literal notranslate"><span class="pre">targets.csv</span></code>, a three-field <code class="docutils literal notranslate"><span class="pre">schema.json</span></code>, and this <code class="docutils literal notranslate"><span class="pre">run.yaml</span></code>:</p>
+<p>The repository includes all three input files in <code class="docutils literal notranslate"><span class="pre">config/example/</span></code>: the run
+config, <code class="docutils literal notranslate"><span class="pre">schema.json</span></code> and <code class="docutils literal notranslate"><span class="pre">targets.csv</span></code>. No previous run outputs or private
+datasets are needed. The target roster lists public solar-permit pages:</p>
 <div class="literal-block-wrapper docutils container" id="id1">
-<div class="code-block-caption"><span class="caption-text">config/example/run.yaml</span><a class="headerlink" href="#id1" title="Link to this code">¶</a></div>
+<div class="code-block-caption"><span class="caption-text">config/example/targets.csv</span><a class="headerlink" href="#id1" title="Link to this code">¶</a></div>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>state,name,urls
+AZ,Maricopa County,https://www.maricopa.gov/6714/Residential-Solar-Permits
+AZ,Pima County,https://www.pima.gov/solar-wind-systems
+CO,Boulder County,https://bouldercounty.gov/property-and-land/land-use/building/building-publications/b46-solar-photovoltaic-systems-checklist/
+</pre></div>
+</div>
+</div>
+<p>The run config points to that roster and uses the adjacent schema:</p>
+<div class="literal-block-wrapper docutils container" id="id2">
+<div class="code-block-caption"><span class="caption-text">config/example/run.yaml</span><a class="headerlink" href="#id2" title="Link to this code">¶</a></div>
 <div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="c1"># Runnable example: residential solar permitting in three counties.</span>
 <span class="c1">#   pixi run psweep run --config config/example/run.yaml</span>
 <span class="c1"># Needs one LLM provider in .env; its default model is used unless you set</span>
@@ -417,22 +432,31 @@ pages in <code class="docutils literal notranslate"><span class="pre">targets.cs
 </pre></div>
 </div>
 </div>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>pixi<span class="w"> </span>run<span class="w"> </span>psweep<span class="w"> </span>run<span class="w"> </span>--config<span class="w"> </span>config/example/run.yaml
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="c1"># Offline preflight; no credentials, downloads or model calls:</span>
+pixi<span class="w"> </span>run<span class="w"> </span>--locked<span class="w"> </span>psweep<span class="w"> </span>run<span class="w"> </span>--config<span class="w"> </span>config/example/run.yaml<span class="w"> </span>--validate-config
+<span class="c1"># Live run; requires credentials and may incur model charges:</span>
+pixi<span class="w"> </span>run<span class="w"> </span>--locked<span class="w"> </span>psweep<span class="w"> </span>run<span class="w"> </span>--config<span class="w"> </span>config/example/run.yaml
 </pre></div>
 </div>
-<p>It needs only the LLM key: discovery downloads each target’s <code class="docutils literal notranslate"><span class="pre">urls</span></code>, so nothing
-is searched. The run makes three LLM calls, one per page, and writes
-<code class="docutils literal notranslate"><span class="pre">outputs/example/compiled/example.csv</span></code> and <code class="docutils literal notranslate"><span class="pre">.xlsx</span></code> with one row per county:</p>
-<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>state,name,online_application,solarapp_plus,required_documents,sources,confidence,evidence
-</pre></div>
-</div>
-<p>The schema fields hold the extracted answers (<code class="docutils literal notranslate"><span class="pre">NA</span></code> where a page is silent;
-the <code class="docutils literal notranslate"><span class="pre">required_documents</span></code> list is one comma-joined cell), <code class="docutils literal notranslate"><span class="pre">sources</span></code> lists the
-pages used and <code class="docutils literal notranslate"><span class="pre">confidence</span></code> grades how well the sources agree (a single source
-gives <code class="docutils literal notranslate"><span class="pre">medium</span></code>). <code class="docutils literal notranslate"><span class="pre">evidence</span></code> ties each value to its page; <code class="docutils literal notranslate"><span class="pre">online_application</span></code>
-is an <a class="reference internal" href="schemas/best-practices.html#evidence-fields"><span class="std std-ref">evidence field</span></a>, so its entry
-also carries the sentence that supports it, checked against the page text. The
-rest of this tutorial builds a domain of your own from <code class="docutils literal notranslate"><span class="pre">config/TEMPLATE.yaml</span></code>.</p>
+<p>No search key is needed: discovery downloads the configured target <code class="docutils literal notranslate"><span class="pre">urls</span></code>
+without web search or document review. The websites and the configured model
+must be accessible to you. A site can move, block downloads or change its text;
+the example is not a frozen benchmark or a promise of particular answers.
+Call counts and cost vary with successful downloads, model retries,
+schema-feedback generation and cached work.</p>
+<p>When compilation succeeds, it creates <code class="docutils literal notranslate"><span class="pre">outputs/example/compiled/example.csv</span></code>
+and <code class="docutils literal notranslate"><span class="pre">.xlsx</span></code>. The <code class="docutils literal notranslate"><span class="pre">example</span></code> directory and file names come from <code class="docutils literal notranslate"><span class="pre">domain:</span> <span class="pre">example</span></code>,
+not a built-in county-specific workflow. These output files are generated
+locally; they are not shipped with the repository.</p>
+<p>The columns come from <code class="docutils literal notranslate"><span class="pre">schema.json</span></code> and the roster, with added <code class="docutils literal notranslate"><span class="pre">sources</span></code>,
+<code class="docutils literal notranslate"><span class="pre">confidence</span></code> and <code class="docutils literal notranslate"><span class="pre">evidence</span></code>. Roster mode emits one row per target, using <code class="docutils literal notranslate"><span class="pre">NA</span></code>
+for missing values; a row’s presence does not prove its page was retrieved.
+Evidence fields carry checked quotes when available, while plain fields do
+not automatically gain quotes. See <a class="reference internal" href="config-reference.html#compilation"><span class="std std-ref">Compilation</span></a>
+for the evidence and confidence definitions.</p>
+<p>The rest of this tutorial builds a domain of your own from <code class="docutils literal notranslate"><span class="pre">config/TEMPLATE.yaml</span></code>.
+Paths under <code class="docutils literal notranslate"><span class="pre">config/my_domain/</span></code> and <code class="docutils literal notranslate"><span class="pre">documents/my_domain/</span></code> are inputs you create,
+not additional bundled data.</p>
 </section>
 <section id="discover-documents">
 <h2>4. Discover documents<a class="headerlink" href="#discover-documents" title="Link to this heading">¶</a></h2>
@@ -455,8 +479,8 @@ columns are available to query templates) and write queries for them:</p>
 every target go in <code class="docutils literal notranslate"><span class="pre">sources</span></code>. Neither needs a search key. Other ways to reach
 data (exports, listings, code hosts, recordings) are in
 <a class="reference internal" href="sources.html"><span class="std std-doc">Source Patterns</span></a>.</p>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>pixi<span class="w"> </span>run<span class="w"> </span>psweep<span class="w"> </span>discover<span class="w"> </span>--config<span class="w"> </span>config/my_domain/run.yaml<span class="w"> </span>--validate-config
-pixi<span class="w"> </span>run<span class="w"> </span>psweep<span class="w"> </span>discover<span class="w"> </span>--config<span class="w"> </span>config/my_domain/run.yaml<span class="w"> </span>-n<span class="w"> </span><span class="m">3</span>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>pixi<span class="w"> </span>run<span class="w"> </span>--locked<span class="w"> </span>psweep<span class="w"> </span>discover<span class="w"> </span>--config<span class="w"> </span>config/my_domain/run.yaml<span class="w"> </span>--validate-config
+pixi<span class="w"> </span>run<span class="w"> </span>--locked<span class="w"> </span>psweep<span class="w"> </span>discover<span class="w"> </span>--config<span class="w"> </span>config/my_domain/run.yaml<span class="w"> </span>-n<span class="w"> </span><span class="m">3</span>
 </pre></div>
 </div>
 <p><code class="docutils literal notranslate"><span class="pre">--validate-config</span></code> checks the config offline (no credentials or network);
@@ -508,8 +532,8 @@ scaffolds a schema, and <code class="docutils literal notranslate"><span class="
 </section>
 <section id="extract-and-compile">
 <h2>6. Extract and compile<a class="headerlink" href="#extract-and-compile" title="Link to this heading">¶</a></h2>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>pixi<span class="w"> </span>run<span class="w"> </span>psweep<span class="w"> </span>extract<span class="w"> </span>--config<span class="w"> </span>config/my_domain/run.yaml<span class="w"> </span>-n<span class="w"> </span><span class="m">2</span>
-pixi<span class="w"> </span>run<span class="w"> </span>psweep<span class="w"> </span>compile<span class="w"> </span>--config<span class="w"> </span>config/my_domain/run.yaml
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>pixi<span class="w"> </span>run<span class="w"> </span>--locked<span class="w"> </span>psweep<span class="w"> </span>extract<span class="w"> </span>--config<span class="w"> </span>config/my_domain/run.yaml<span class="w"> </span>-n<span class="w"> </span><span class="m">2</span>
+pixi<span class="w"> </span>run<span class="w"> </span>--locked<span class="w"> </span>psweep<span class="w"> </span>compile<span class="w"> </span>--config<span class="w"> </span>config/my_domain/run.yaml
 </pre></div>
 </div>
 <p>Extraction writes one JSON per document to <code class="docutils literal notranslate"><span class="pre">outputs/my_domain/extracted/</span></code>;
@@ -529,7 +553,7 @@ roster it emits one row per target with <code class="docutils literal notranslat
 <span class="w">  </span><span class="nt">min_accuracy</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">0.9</span>
 </pre></div>
 </div>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>pixi<span class="w"> </span>run<span class="w"> </span>psweep<span class="w"> </span>validate<span class="w"> </span>--config<span class="w"> </span>config/my_domain/run.yaml
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>pixi<span class="w"> </span>run<span class="w"> </span>--locked<span class="w"> </span>psweep<span class="w"> </span>validate<span class="w"> </span>--config<span class="w"> </span>config/my_domain/run.yaml
 </pre></div>
 </div>
 <p>The console prints a leaderboard and a <code class="docutils literal notranslate"><span class="pre">Next:</span></code> line;
@@ -539,7 +563,7 @@ workflow (exemplar → model comparison → blind sample) is in
 </section>
 <section id="run-everything">
 <h2>8. Run everything<a class="headerlink" href="#run-everything" title="Link to this heading">¶</a></h2>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>pixi<span class="w"> </span>run<span class="w"> </span>psweep<span class="w"> </span>run<span class="w"> </span>--config<span class="w"> </span>config/my_domain/run.yaml
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>pixi<span class="w"> </span>run<span class="w"> </span>--locked<span class="w"> </span>psweep<span class="w"> </span>run<span class="w"> </span>--config<span class="w"> </span>config/my_domain/run.yaml
 </pre></div>
 </div>
 <p><code class="docutils literal notranslate"><span class="pre">run</span></code> executes every configured stage in order. Re-running reuses verified

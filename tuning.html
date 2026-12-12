@@ -383,8 +383,9 @@ addresses it; defaults and exact rules are in the
 <li><p><strong>Run a slice:</strong> <code class="docutils literal notranslate"><span class="pre">psweep</span> <span class="pre">run</span> <span class="pre">--config</span> <span class="pre">…</span> <span class="pre">-n</span> <span class="pre">3</span></code>, then
 <code class="docutils literal notranslate"><span class="pre">psweep</span> <span class="pre">validate</span> <span class="pre">--config</span> <span class="pre">…</span></code>: a <code class="docutils literal notranslate"><span class="pre">-n</span></code> run skips validation, and validate
 reports stale while other targets’ curated documents await extraction.
-Re-runs of the slice are cheap: searches and grades are cached, and
-unchanged documents are reused, also by the full run.</p></li>
+Re-runs can reuse searches, grades and verified unchanged documents,
+also in the full run. Failed or incomplete work and changed inputs can
+still incur charges.</p></li>
 <li><p><strong>Measure:</strong></p>
 <ul class="simple">
 <li><p>cost per stage in <code class="docutils literal notranslate"><span class="pre">compiled/run_accounting.json</span></code>,</p></li>
@@ -535,8 +536,10 @@ to log each request’s size, response time and token counts.</p>
 batch beforehand with the configured <code class="docutils literal notranslate"><span class="pre">extraction.model</span></code>; it counts the
 documents extraction would read, and ignores reuse, targeting, review and
 search spend.</p></li>
-<li><p>Re-runs reuse verified work and make no model calls for unchanged inputs.
-Per-stage costs are in <code class="docutils literal notranslate"><span class="pre">outputs/&lt;domain&gt;/compiled/run_accounting.json</span></code>.</p></li>
+<li><p>Re-runs reuse verified complete work. Incomplete records, changed inputs or
+settings, and <code class="docutils literal notranslate"><span class="pre">--fresh</span></code> can trigger paid work again. Per-stage known costs and
+unpriced-call counts are in <code class="docutils literal notranslate"><span class="pre">outputs/&lt;domain&gt;/compiled/run_accounting.json</span></code>;
+compare them with provider billing rather than treating them as an invoice.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">psweep</span> <span class="pre">run</span> <span class="pre">--yes</span></code> skips the confirmation prompt for unattended runs.</p></li>
 <li><p>Settle <code class="docutils literal notranslate"><span class="pre">extraction.timeout_seconds</span></code> and <code class="docutils literal notranslate"><span class="pre">pages.auto_locate.save_discovered</span></code>
 before a large run: they are part of the extraction reuse fingerprint, so

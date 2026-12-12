@@ -389,7 +389,7 @@ curl<span class="w"> </span>-fsSL<span class="w"> </span>https://pixi.sh/install
 
 <span class="c1"># Clone and install</span>
 git<span class="w"> </span>clone<span class="w"> </span>https://github.com/bpulluta/parsesweep.git<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="nb">cd</span><span class="w"> </span>parsesweep
-pixi<span class="w"> </span>install
+pixi<span class="w"> </span>install<span class="w"> </span>--locked
 <span class="sb">```</span>
 
 Configure LLM credentials in a <span class="sb">`.env`</span> file (see
@@ -451,12 +451,12 @@ Never use real credentials or sensitive documents in tests.
 Lint and format with ruff (docstrings are enforced NumPy-style):
 
 <span class="sb">```bash</span>
-pixi<span class="w"> </span>run<span class="w"> </span>lint
+pixi<span class="w"> </span>run<span class="w"> </span>--locked<span class="w"> </span>-e<span class="w"> </span>dev<span class="w"> </span>lint
 <span class="sb">```</span>
 
-<span class="sb">`pixi run lint`</span> runs <span class="sb">`ruff check`</span> and <span class="sb">`ruff format --check`</span> on <span class="sb">`src/`</span> and
+<span class="sb">`pixi run --locked -e dev lint`</span> runs <span class="sb">`ruff check`</span> and <span class="sb">`ruff format --check`</span> on <span class="sb">`src/`</span> and
 <span class="sb">`tests/`</span> under the config in <span class="sb">`pyproject.toml`</span>; it must pass, and CI runs the
-same task. Apply formatting with <span class="sb">`pixi run -e dev ruff format src tests`</span>. When a
+same task. Apply formatting with <span class="sb">`pixi run --locked -e dev ruff format src tests`</span>. When a
 rule is a false positive, prefer a line-level <span class="sb">`# noqa: CODE - reason`</span> over a
 new ignore. Report skipped tests or blocked checks explicitly in the PR.
 
@@ -468,9 +468,9 @@ from the live Click objects (sphinx-click), so **the code is the source of
 truth** — write clear docstrings rather than separate prose.
 
 <span class="sb">```bash</span>
-pixi<span class="w"> </span>run<span class="w"> </span>docs-build<span class="w">     </span><span class="c1"># sphinx-build -W (warnings are errors)</span>
-pixi<span class="w"> </span>run<span class="w"> </span>docs-serve<span class="w">     </span><span class="c1"># serve docs/_build/html at :8000</span>
-pixi<span class="w"> </span>run<span class="w"> </span>docs-clean<span class="w">     </span><span class="c1"># remove docs/_build</span>
+pixi<span class="w"> </span>run<span class="w"> </span>--locked<span class="w"> </span>-e<span class="w"> </span>docs<span class="w"> </span>docs-build<span class="w">     </span><span class="c1"># sphinx-build -W (warnings are errors)</span>
+pixi<span class="w"> </span>run<span class="w"> </span>--locked<span class="w"> </span>-e<span class="w"> </span>docs<span class="w"> </span>docs-serve<span class="w">     </span><span class="c1"># serve docs/_build/html at :8000</span>
+pixi<span class="w"> </span>run<span class="w"> </span>--locked<span class="w"> </span>-e<span class="w"> </span>docs<span class="w"> </span>docs-clean<span class="w">     </span><span class="c1"># remove docs/_build</span>
 <span class="sb">```</span>
 
 The build runs with <span class="sb">`-W`</span>, so a broken docstring or dead cross-reference fails

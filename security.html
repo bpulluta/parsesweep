@@ -376,10 +376,9 @@
 data</strong> and not a claim of zero vulnerabilities, FIPS validation, compliance,
 or HPC certification. Python 3.12/macOS ARM64 is the locally executed baseline;
 other locked platforms require execution on their target systems.</p>
-<p>The Python audit is clean. <code class="docutils literal notranslate"><span class="pre">filelock</span></code> is overridden to <code class="docutils literal notranslate"><span class="pre">&gt;=4.3.0,&lt;5</span></code> in
-<code class="docutils literal notranslate"><span class="pre">pixi.toml</span></code> (<code class="docutils literal notranslate"><span class="pre">[pypi-options]</span></code>); 4.3.0 is the first release free of every
-advisory pip-audit reports against 4.2.x (CVE-2026-112909 and CVE-2026-112910,
-fixed in 4.2.1, and the 30 reported against 4.2.9):
+<p>Python dependencies are audited in CI; consult the results for the lockfile
+you deploy rather than treating an earlier clean audit as a current guarantee.
+<code class="docutils literal notranslate"><span class="pre">filelock</span></code> is overridden to <code class="docutils literal notranslate"><span class="pre">&gt;=4.3.0,&lt;5</span></code> in <code class="docutils literal notranslate"><span class="pre">pixi.toml</span></code> (<code class="docutils literal notranslate"><span class="pre">[pypi-options]</span></code>).
 LiteLLM still declares <code class="docutils literal notranslate"><span class="pre">filelock&lt;4</span></code>, but uses it only in its proxy CLI, which
 psweep never calls. The override applies to pixi environments only; a plain
 <code class="docutils literal notranslate"><span class="pre">pip</span> <span class="pre">install</span></code> still resolves LiteLLM’s <code class="docutils literal notranslate"><span class="pre">filelock&lt;4</span></code>. Remove the override once

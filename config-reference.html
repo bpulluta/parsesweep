@@ -458,7 +458,7 @@ offline check against the pinned client libraries, not a test of provider availa
 </thead>
 <tbody>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">domain</span></code></p></td>
-<td><p>required</p></td>
+<td><p>config directory name</p></td>
 <td><p>Names the run; every output is derived under <code class="docutils literal notranslate"><span class="pre">outputs/&lt;domain&gt;/</span></code>. <code class="docutils literal notranslate"><span class="pre">--domain</span> <span class="pre">KEY</span></code> on <code class="docutils literal notranslate"><span class="pre">discover</span></code>, <code class="docutils literal notranslate"><span class="pre">extract</span></code>, <code class="docutils literal notranslate"><span class="pre">compile</span></code>, <code class="docutils literal notranslate"><span class="pre">validate</span></code> and <code class="docutils literal notranslate"><span class="pre">run</span></code> replaces it for that invocation (<code class="docutils literal notranslate"><span class="pre">--show-effective-config</span></code> shows <code class="docutils literal notranslate"><span class="pre">domain</span> <span class="pre">...</span> <span class="pre">(cli)</span></code>). <code class="docutils literal notranslate"><span class="pre">run</span> <span class="pre">--domain</span></code> forwards it to every stage. Explicit <code class="docutils literal notranslate"><span class="pre">PATH</span></code>/<code class="docutils literal notranslate"><span class="pre">--output</span></code> still win. <code class="docutils literal notranslate"><span class="pre">curate</span></code> and <code class="docutils literal notranslate"><span class="pre">gc</span></code> take the same key as their positional argument.</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">schema</span></code></p></td>
@@ -545,7 +545,7 @@ in the tables there.</p>
 </tr>
 <tr class="row-odd"><td><p>Keep irrelevant downloads out of extraction</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">document_review.{document_description,</span> <span class="pre">model,</span> <span class="pre">keep_top}</span></code>; <code class="docutils literal notranslate"><span class="pre">escalate_model</span></code>, <code class="docutils literal notranslate"><span class="pre">coverage</span></code>, <code class="docutils literal notranslate"><span class="pre">prefer_newest</span></code>, <code class="docutils literal notranslate"><span class="pre">context_fields</span></code></p></td>
-<td><p>one cheap call per graded download, about $0.003 measured, against $0.03-0.21 per extracted document</p></td>
+<td><p>paid review; cost depends on model, document text, retries and escalation</p></td>
 </tr>
 <tr class="row-even"><td><p>Final or legal documents only</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">selection.exclude_draft</span></code>, <code class="docutils literal notranslate"><span class="pre">draft_patterns</span></code>, <code class="docutils literal notranslate"><span class="pre">require_any</span></code>, <code class="docutils literal notranslate"><span class="pre">document_classifier.pdf_screening</span></code></p></td>
@@ -557,11 +557,11 @@ in the tables there.</p>
 </tr>
 <tr class="row-even"><td><p>Large documents</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">extraction.pages.auto_locate</span></code>, <code class="docutils literal notranslate"><span class="pre">max_context</span></code></p></td>
-<td><p>one cheap locator pass; fewer extraction tokens</p></td>
+<td><p>paid locator calls can reduce extraction input; total savings are not guaranteed</p></td>
 </tr>
 <tr class="row-odd"><td><p>Scans, figures, audio</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">input_mode</span></code>, <code class="docutils literal notranslate"><span class="pre">ocr_corrections</span></code>, <code class="docutils literal notranslate"><span class="pre">transcription_model</span></code></p></td>
-<td><p>image tokens per page; about $0.22 per audio hour</p></td>
+<td><p>image tokens and transcription are model-priced; local OCR has no provider charge</p></td>
 </tr>
 <tr class="row-even"><td><p>One row per target</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">partition_by</span></code>, <code class="docutils literal notranslate"><span class="pre">compilation.reconciliation</span></code></p></td>
@@ -639,9 +639,9 @@ needs <code class="docutils literal notranslate"><span class="pre">targets</span
 target.</p>
 <div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">discovery</span><span class="p">:</span>
 <span class="w">  </span><span class="nt">targets</span><span class="p">:</span>
-<span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">jurisdiction</span><span class="p">:</span><span class="w"> </span><span class="nv">Chaffee County</span><span class="p p-Indicator">,</span><span class="nt"> state</span><span class="p">:</span><span class="w"> </span><span class="nv">CO</span><span class="p p-Indicator">,</span>
-<span class="nt">       urls</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">https</span><span class="p p-Indicator">:</span><span class="nv">//www.chaffeecounty.org/land_use_code.pdf</span><span class="p p-Indicator">]}</span>
-<span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">manufacturer</span><span class="p">:</span><span class="w"> </span><span class="nv">Generac</span><span class="p p-Indicator">,</span><span class="nt"> query</span><span class="p">:</span><span class="w"> </span><span class="s">"Generac</span><span class="nv"> </span><span class="s">250kW</span><span class="nv"> </span><span class="s">generator</span><span class="nv"> </span><span class="s">manual</span><span class="nv"> </span><span class="s">pdf"</span><span class="p p-Indicator">}</span>
+<span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">jurisdiction</span><span class="p">:</span><span class="w"> </span><span class="nv">Example County</span><span class="p p-Indicator">,</span><span class="nt"> state</span><span class="p">:</span><span class="w"> </span><span class="nv">CO</span><span class="p p-Indicator">,</span>
+<span class="nt">       urls</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">https</span><span class="p p-Indicator">:</span><span class="nv">//example.org/land-use-code.pdf</span><span class="p p-Indicator">]}</span>
+<span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">manufacturer</span><span class="p">:</span><span class="w"> </span><span class="nv">Example Equipment</span><span class="p p-Indicator">,</span><span class="nt"> query</span><span class="p">:</span><span class="w"> </span><span class="s">"Example</span><span class="nv"> </span><span class="s">Equipment</span><span class="nv"> </span><span class="s">generator</span><span class="nv"> </span><span class="s">manual</span><span class="nv"> </span><span class="s">pdf"</span><span class="p p-Indicator">}</span>
 <span class="w">  </span><span class="c1"># or: targets: targets.csv</span>
 <span class="w">  </span><span class="c1"># or: targets: {cross_product: {dimensions: [</span>
 <span class="w">  </span><span class="c1">#       {name: state, values: [CO, NM]},</span>
@@ -650,6 +650,8 @@ target.</p>
 <span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="s">"{jurisdiction}</span><span class="nv"> </span><span class="s">{state}</span><span class="nv"> </span><span class="s">geothermal</span><span class="nv"> </span><span class="s">ordinance</span><span class="nv"> </span><span class="s">pdf"</span>
 </pre></div>
 </div>
+<p>This illustrates alternative target inputs. Replace the placeholder URL, names
+and any dataset paths with your own sources; they are not bundled data.</p>
 </section>
 <section id="search">
 <h3><code class="docutils literal notranslate"><span class="pre">search</span></code><a class="headerlink" href="#search" title="Link to this heading">¶</a></h3>
@@ -1481,8 +1483,8 @@ logged.</p>
 <p>Use the string form when no params are needed. Otherwise supply <strong>exactly</strong>
 <code class="docutils literal notranslate"><span class="pre">model</span></code> (a non-empty name) and <code class="docutils literal notranslate"><span class="pre">params</span></code> (a non-empty mapping):</p>
 <div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">models</span><span class="p">:</span>
-<span class="w">  </span><span class="nt">primary</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">model</span><span class="p">:</span><span class="w"> </span><span class="nv">gpt-6.2-sol</span><span class="p p-Indicator">,</span><span class="nt"> params</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">reasoning_effort</span><span class="p">:</span><span class="w"> </span><span class="nv">max</span><span class="p p-Indicator">}}</span>
-<span class="w">  </span><span class="nt">secondary</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">model</span><span class="p">:</span><span class="w"> </span><span class="nv">gpt-6.2-sol</span><span class="p p-Indicator">,</span><span class="nt"> params</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">reasoning_effort</span><span class="p">:</span><span class="w"> </span><span class="nv">medium</span><span class="p p-Indicator">,</span><span class="nt"> verbosity</span><span class="p">:</span><span class="w"> </span><span class="nv">low</span><span class="p p-Indicator">}}</span>
+<span class="w">  </span><span class="nt">primary</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">model</span><span class="p">:</span><span class="w"> </span><span class="nv">gpt-5</span><span class="p p-Indicator">,</span><span class="nt"> params</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">reasoning_effort</span><span class="p">:</span><span class="w"> </span><span class="nv">high</span><span class="p p-Indicator">}}</span>
+<span class="w">  </span><span class="nt">secondary</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">model</span><span class="p">:</span><span class="w"> </span><span class="nv">gpt-5</span><span class="p p-Indicator">,</span><span class="nt"> params</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">reasoning_effort</span><span class="p">:</span><span class="w"> </span><span class="nv">low</span><span class="p p-Indicator">,</span><span class="nt"> verbosity</span><span class="p">:</span><span class="w"> </span><span class="nv">low</span><span class="p p-Indicator">}}</span>
 <span class="nt">extraction</span><span class="p">:</span>
 <span class="w">  </span><span class="nt">model</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">primary</span>
 <span class="w">  </span><span class="nt">pages</span><span class="p">:</span>
@@ -1491,6 +1493,9 @@ logged.</p>
 <span class="w">  </span><span class="nt">models</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">secondary</span><span class="p p-Indicator">]</span>
 </pre></div>
 </div>
+<p>These model names and params are illustrative, not required defaults. Choose
+models available to your account and settings supported by your configured
+provider route. Offline preflight checks library support, not account access.</p>
 <p>Params belong to the alias, not a stage. Review (including escalation), page
 targeting, transcription, extraction, reconciliation, contenders and the judge
 all use them. A profile <strong>replaces</strong> implicit generation defaults, including
@@ -1500,10 +1505,11 @@ authored temperature is never removed to retry a request.</p>
 not <code class="docutils literal notranslate"><span class="pre">seed:</span> <span class="pre">&quot;7&quot;</span></code>). The tunable names are <code class="docutils literal notranslate"><span class="pre">reasoning_effort</span></code>, <code class="docutils literal notranslate"><span class="pre">verbosity</span></code>, <code class="docutils literal notranslate"><span class="pre">seed</span></code>,
 <code class="docutils literal notranslate"><span class="pre">service_tier</span></code>, <code class="docutils literal notranslate"><span class="pre">temperature</span></code>, <code class="docutils literal notranslate"><span class="pre">top_p</span></code>, <code class="docutils literal notranslate"><span class="pre">stop</span></code>, <code class="docutils literal notranslate"><span class="pre">frequency_penalty</span></code>,
 <code class="docutils literal notranslate"><span class="pre">presence_penalty</span></code>, <code class="docutils literal notranslate"><span class="pre">logit_bias</span></code> and <code class="docutils literal notranslate"><span class="pre">prompt_cache_key</span></code>. The resolved LiteLLM
-route must advertise each name and accept their combination. For example,
-<code class="docutils literal notranslate"><span class="pre">gpt-6.2-sol</span></code> on the OpenAI route rejects <code class="docutils literal notranslate"><span class="pre">top_p</span></code>, and rejects <code class="docutils literal notranslate"><span class="pre">temperature:</span> <span class="pre">0</span></code>
-with <code class="docutils literal notranslate"><span class="pre">reasoning_effort:</span> <span class="pre">max</span></code>. Protected SDK calls use the same validator.
-Range checks are left to the provider: a 400 is sanitized and not retried.</p>
+route must advertise each name and accept their combination. Some reasoning
+models reject sampling params or restrict them by reasoning effort; do not copy
+one model’s profile to another without checking support. Protected SDK calls
+use the same validator. Range checks are left to the provider: a 400 is
+sanitized and not retried.</p>
 <p>The runtime owns routing, messages, the JSON/output contract, token caps and
 tool selection (<code class="docutils literal notranslate"><span class="pre">model</span></code>, <code class="docutils literal notranslate"><span class="pre">messages</span></code>, <code class="docutils literal notranslate"><span class="pre">response_format</span></code>, <code class="docutils literal notranslate"><span class="pre">max_tokens</span></code>,
 <code class="docutils literal notranslate"><span class="pre">max_completion_tokens</span></code>, <code class="docutils literal notranslate"><span class="pre">n</span></code>, <code class="docutils literal notranslate"><span class="pre">stream_options</span></code>, <code class="docutils literal notranslate"><span class="pre">tools</span></code>, <code class="docutils literal notranslate"><span class="pre">tool_choice</span></code>,
@@ -1775,8 +1781,9 @@ the document instead of being truncated.</p>
 model. ffmpeg (installed by pixi) transcodes each recording to mono 16 kHz MP3
 and splits it into ~5-minute chunks cut at the quietest point; chunks are
 transcribed in parallel and each starts with an exact <code class="docutils literal notranslate"><span class="pre">[hh:mm:ss]</span></code> offset.
-Measured cost is about <strong>$0.22 per audio hour</strong>. Transcripts are cached beside
-the recording in <code class="docutils literal notranslate"><span class="pre">.text/&lt;filename&gt;.txt</span></code> (with <code class="docutils literal notranslate"><span class="pre">.meta.json</span></code>), like OCR text, so
+Transcription cost depends on the model, provider pricing, duration and retries.
+Transcripts are cached beside the recording in <code class="docutils literal notranslate"><span class="pre">.text/&lt;filename&gt;.txt</span></code>
+(with <code class="docutils literal notranslate"><span class="pre">.meta.json</span></code>), like OCR text, so
 each file is transcribed once.</p>
 </section>
 </section>
@@ -2142,6 +2149,11 @@ the prompt. After a partial discovery, <code class="docutils literal notranslate
 (extraction uses the current curated set, which keeps earlier documents for
 incomplete targets) and then continues; re-run <code class="docutils literal notranslate"><span class="pre">psweep</span> <span class="pre">discover</span></code> first to
 retry the incomplete targets without paying for extraction.</p>
+<p>The compiled <code class="docutils literal notranslate"><span class="pre">run_accounting.json</span></code> reports known LLM costs, not a provider
+invoice or a guaranteed budget. Its <code class="docutils literal notranslate"><span class="pre">summary.unknown_cost_calls</span></code> includes
+unpriced discovery review, extraction and compilation calls; their unknown
+dollar amounts are not included in the known-cost total. Catalog pricing can
+also differ from a provider’s or proxy’s billed rates.</p>
 <p><strong>Discovery resume.</strong> The checkpoint (<code class="docutils literal notranslate"><span class="pre">discovered/checkpoint.json</span></code>) records
 each target and shared source separately, keyed by the effective config
 fingerprint and SHA-256 evidence of its files. Adding a target fetches only
