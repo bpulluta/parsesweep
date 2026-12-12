@@ -49,7 +49,7 @@ from psweep.compilation.input_provenance import (
     select_compile_inputs,
 )
 from psweep.discovery.request_inputs import discovery_request_fields
-from psweep.discovery.targets import subject_phrase_index
+from psweep.discovery.targets import limited_target_ids, subject_phrase_index
 from psweep.discovery.concurrency import bounded_results
 from jsonschema import ValidationError
 
@@ -214,7 +214,6 @@ def build_run_stage_commands(
     discovery_enabled: bool | None = None,
     fresh: bool = False,
     target_limit: int | None = None,
-    extract_input_path: str | Path | None = None,
     extra_flags: Sequence[str] = (),
     domain: str | None = None,
 ) -> list[tuple[str, list[str]]]:
@@ -223,7 +222,10 @@ def build_run_stage_commands(
     ``fresh`` propagates a "start fresh" signal to discover (ignore the
     checkpoint and refresh the search cache), extract (re-extract already-
     processed documents), and compile (clear compiled outputs before writing),
-    giving ``run --fresh`` a fully clean pipeline across all stages. ``domain``
+    giving ``run --fresh`` a fully clean pipeline across all stages.
+    ``target_limit`` scopes discover and extract to the first N targets; extract
+    reads the consolidated curated set, so a pilot reuses and feeds full-run work.
+    Validation is skipped for a pilot because it grades every target. ``domain``
     (``run --domain``) is forwarded to every stage.
     """
     cfg_path = Path(config_path)
@@ -253,17 +255,12 @@ def build_run_stage_commands(
         )
     if not skip_extract:
         extract_flags = [*extra_flags]
+        if target_limit is not None:
+            extract_flags.extend(["--target-limit", str(target_limit)])
         if fresh:
             extract_flags.append("--fresh")
-        extract_cmd = [*base_cmd, "extract"]
-        if extract_input_path is not None:
-            extract_cmd.append(str(extract_input_path))
-        extract_cmd.extend(["--config", str(cfg_path), *extract_flags])
         stage_cmds.append(
-            (
-                "extract",
-                extract_cmd,
-            )
+            ("extract", [*base_cmd, "extract", "--config", str(cfg_path), *extract_flags])
         )
     compile_flags = [*extra_flags]
     if fresh:
@@ -274,7 +271,7 @@ def build_run_stage_commands(
             [*base_cmd, "compile", "--config", str(cfg_path), *compile_flags],
         )
     )
-    if not skip_extract and run_validation_enabled(cfg_path):
+    if not skip_extract and target_limit is None and run_validation_enabled(cfg_path):
         validate_flags = [*extra_flags, *(["--fresh"] if fresh else [])]
         stage_cmds.append(
             ("validate", [*base_cmd, "validate", "--config", str(cfg_path), *validate_flags])
@@ -723,6 +720,22 @@ def _subject_phrase_map(inputs: dict) -> dict[str, tuple[str, ...]] | None:
     return subject_phrase_index(inputs.get("targets"), fields, inputs.get("partition_by"))
 
 
+def _target_scope(documents: list[Path], context: dict, inputs: dict) -> list[Path]:
+    """Documents a ``--target-limit`` pilot extracts: shared sources and the first N targets'.
+
+    Files without discovery provenance belong to no target and wait for a full run.
+    """
+    if (limit := inputs.get("target_limit")) is None:
+        return documents
+    ids = limited_target_ids(inputs.get("targets"), limit, inputs.get("partition_by"))
+    return [
+        doc
+        for doc in documents
+        if (info := source_context(doc, context)) is not None
+        and (info.scope == "shared" or info.target_id in ids)
+    ]
+
+
 def _subject_phrases(plan: dict, fields: Sequence[str] | None, identity: dict, info: Any):
     """Identity phrases for the locator.
 
@@ -753,7 +766,8 @@ def _prepare_extraction(
 ):
     """Verify work before output mutation or provider calls."""
     plan = _extraction_layout(inputs, config_path, validate_only=validate_only)
-    documents = plan["documents"]
+    context = build_source_context_map(Path(inputs["path"]).resolve())
+    documents = plan["documents"] = _target_scope(plan["documents"], context, inputs)
     ranges = _manual_ranges(inputs, documents, plan["root"])
     llm = resolve_llm_kwargs(
         inputs.get("model"),
@@ -764,7 +778,6 @@ def _prepare_extraction(
     locator = _extraction_locator_config(inputs)
     subject_phrases = _subject_phrase_map(inputs)
     transcriber = transcription.build_transcriber(inputs)
-    context = build_source_context_map(Path(inputs["path"]).resolve())
     roster = load_roster(inputs, plan["metadata"])
     digests = {doc: artifact_sha256(doc) for doc in documents}
     effective_inputs = {}

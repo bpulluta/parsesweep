@@ -122,6 +122,26 @@ def subject_phrase_index(
     return {key: tuple(value) for key, value in index.items()}
 
 
+TARGET_LIMIT_REQUIRES_TARGETS = "--target-limit requires discovery.targets"
+TARGET_LIMIT_WITH_FRESH = (
+    "--target-limit cannot be combined with --fresh: --fresh resets every target's "
+    "discovery checkpoint and extracted records, not only the first N. Drop --fresh "
+    "(changed settings are re-run without it) or pilot in a separate workspace with --domain."
+)
+
+
+def limited_target_ids(
+    spec: TargetSpec | None, limit: int, partition_by: Sequence[str] | None
+) -> frozenset[str]:
+    """Stable ids of the first ``limit`` targets: the scope of a ``--target-limit`` pilot.
+
+    Streams only ``limit`` rows; the ids are the ones discovery stores in provenance.
+    """
+    if not spec:
+        raise TargetSpecError(TARGET_LIMIT_REQUIRES_TARGETS)
+    return frozenset(identify_target(row, partition_by) for row in iter_targets(spec, limit))
+
+
 def _normalize_urls(value: Any, where: str, *, from_csv: bool) -> list[str]:
     if from_csv and isinstance(value, str):
         value = [segment.strip() for segment in value.split("|")]

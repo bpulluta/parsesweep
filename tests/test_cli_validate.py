@@ -15,8 +15,10 @@ import yaml
 from click.testing import CliRunner
 
 from psweep.cli.app import cli
+from psweep.config import load_runtime_config_file, resolve_command_config
 from psweep.discovery.targets import identify_target
 from psweep.extraction.roster import Roster
+from psweep.pipeline import _prepare_extraction
 from psweep.utils.evidence import normalize
 from psweep.utils.file_io import publication_lock
 from psweep.validation import covered_keys
@@ -952,3 +954,75 @@ def test_overlapping_runs_are_rejected(fake):
         assert "Publication already active" in bench.validate("--fresh", code=1)
     assert Path("outputs/bench/validated/a/extracted").is_dir()
     bench.validate()
+
+
+# ── run --target-limit pilots ──
+
+
+def run_stages_in_process(monkeypatch) -> list[list[str]]:
+    """Run ``psweep run`` stages in this process so the fake LLM serves them.
+
+    Discovery is the seeded curated fixture: its stage is recorded, never executed.
+    """
+    stages: list[list[str]] = []
+
+    def execute(commands, **_callbacks):
+        for name, command in commands:
+            stages.append(argv := command[command.index(name) :])
+            if name != "discover":
+                psweep(*argv)
+        return []
+
+    monkeypatch.setattr("psweep.cli.app.execute_run_stages", execute)
+    return stages
+
+
+def test_target_limit_pilot_is_reused_by_full_run(fake, monkeypatch):
+    bench = Bench(fake, 3)
+    for model in ("primary", "a"):
+        bench.script(model, {t: {"x": t} for t in bench.targets})
+    bench.write_docs()
+    bench.write_run({"models": ["a"]})
+    stages = run_stages_in_process(monkeypatch)
+    run = ("run", "--config", str(bench.config), "--yes", "-q")
+
+    psweep(*run, "--target-limit", "1")
+    assert [argv[0] for argv in stages] == ["discover", "extract", "compile"]
+    assert stages[1][-2:] == ["--target-limit", "1"]
+    assert fake.extraction_calls() == [(MODELS["primary"], url(1))]
+
+    stages.clear()
+    fake.calls.clear()
+    psweep(*run)
+    assert [argv[0] for argv in stages] == ["discover", "extract", "compile", "validate"]
+    assert {u for _, u in fake.extraction_calls(MODELS["primary"])} == {url(2), url(3)}
+
+
+def test_target_limit_scope_keeps_full_run_fingerprints(fake):
+    bench = Bench(fake, 3)
+    bench.write_docs()
+    curated = Path("outputs/bench/discovered/curated")
+    (curated / "shared.txt").write_text("Statewide rules\n", encoding="utf-8")
+    (curated / "manual.txt").write_text("Added by hand\n", encoding="utf-8")
+    index = Path("outputs/bench/discovered/download_index.csv")
+    with index.open("a", newline="", encoding="utf-8") as handle:
+        csv.writer(handle).writerow(
+            [
+                (curated / "shared.txt").resolve().as_posix(),
+                "shared.txt",
+                "shared",
+                "",
+                "",
+                "https://bench.example/shared",
+            ]
+        )
+    cfg = load_runtime_config_file(bench.config)
+
+    def plan(**cli_values):
+        inputs = resolve_command_config(command="extract", cli_values=cli_values, config_data=cfg)
+        return _prepare_extraction(inputs)
+
+    full, pilot = plan(), plan(target_limit=1)
+    assert sorted(doc.name for doc in pilot["documents"]) == ["shared.txt", "t1.txt"]
+    assert {doc: full["fingerprints"][doc] for doc in pilot["documents"]} == pilot["fingerprints"]
+    assert pilot["outputs"] == full["outputs"]
