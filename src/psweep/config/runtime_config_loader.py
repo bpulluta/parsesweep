@@ -25,7 +25,7 @@ from .discovery_config import (
     resolve_discovery_section,
 )
 from .errors import RuntimeConfigError, reject_unknown_keys
-from .model_registry import ModelRegistry, ModelRegistryError
+from .model_registry import ModelRegistry, ModelRegistryError, parse_model_alias
 
 
 # The one registry of user-facing config keys: allowed keys per section derive
@@ -46,7 +46,10 @@ _KEY_DOCS: dict[str, dict[str, tuple[str, str]]] = {
                 "(default: schema.json beside the config file)."
             ),
         ),
-        "models": ("optional", "Model aliases (alias: model name) any stage's model: can use."),
+        "models": (
+            "optional",
+            "Model aliases: a model name or {model, params}, usable by any stage.",
+        ),
         "model_context_windows": (
             "advanced",
             "Prompt-token window per model name, for fail-fast over-budget checks.",
@@ -250,27 +253,16 @@ _CONFIG_SUFFIXES = (".yaml", ".yml", ".json")
 
 
 def _validate_models_block(models: Any) -> None:
-    """Validate the optional top-level ``models`` alias map.
-
-    Must be a mapping of non-empty alias-name strings to non-empty model-name
-    strings (e.g. ``{fast: gpt-4o-mini, accurate: gpt-5}``). Alias names are
-    entirely user-chosen — there are no reserved names — so a domain can define
-    whatever aliases it needs and reference them from any stage's ``model:``.
-    """
+    """Validate the optional top-level alias map before stage resolution."""
     if models is None:
         return
     if not isinstance(models, dict):
         raise RuntimeConfigError("'models' must be a mapping of alias-name -> model-name")
     for key, value in models.items():
-        if (
-            not isinstance(key, str)
-            or not key.strip()
-            or not isinstance(value, str)
-            or not value.strip()
-        ):
-            raise RuntimeConfigError(
-                "'models' must map non-empty alias names to non-empty model names"
-            )
+        try:
+            parse_model_alias(key, value)
+        except ModelRegistryError as exc:
+            raise RuntimeConfigError(str(exc)) from exc
 
 
 def _validate_model_context_windows_block(windows: Any) -> None:

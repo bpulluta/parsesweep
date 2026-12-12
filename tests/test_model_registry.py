@@ -43,7 +43,6 @@ def test_from_config_string_form_builds_tier_definitions():
     [
         {"model": "deployment", "provider": "azure"},
         {"model": "gpt-4.1", "context_window": 200000},
-        {"model": "gpt-4.1", "params": {"temperature": 0.0}},
         {"model": "gpt-4.1", "context_window": 999},
         {"provider": "azure"},
         {},
@@ -51,7 +50,7 @@ def test_from_config_string_form_builds_tier_definitions():
 )
 def test_from_config_rejects_long_form_models_with_actionable_message(spec):
     """From config rejects long form models with actionable message."""
-    with pytest.raises(ModelRegistryError, match="non-empty model string"):
+    with pytest.raises(ModelRegistryError, match="models.primary"):
         ModelRegistry.from_config({"models": {"primary": spec}}, OPENAI_CFG)
 
 
@@ -120,7 +119,6 @@ def test_get_model_omitted_config_uses_global_environment_model(monkeypatch):
     )
     registry = ModelRegistry.from_config({})
     assert registry.get_model(None).model == "env-default-model"
-    assert registry.to_llm_kwargs(None)["api_key"] == "openai-key"
 
 
 def test_get_model_non_string_reference_raises():
@@ -130,89 +128,11 @@ def test_get_model_non_string_reference_raises():
         registry.get_model(123)
 
 
-def test_to_llm_kwargs_delegates_once_with_concrete_model(monkeypatch):
-    """To llm kwargs delegates once with concrete model."""
-    captured = {}
-
-    def spy(stage_value, **kwargs):
-        captured.update(stage_value=stage_value, **kwargs)
-        return {"model": stage_value, "provider": "openai", "api_key": "key"}
-
-    monkeypatch.setattr(llm_factory, "resolve_llm_kwargs", spy)
-    # The concrete value is also another alias. It must not be resolved twice.
-    registry = ModelRegistry.from_config(
-        {"models": {"primary": "secondary", "secondary": "gpt-5"}}, OPENAI_CFG
-    )
-    assert registry.to_llm_kwargs("primary")["model"] == "secondary"
-    assert captured == {
-        "stage_value": "secondary",
-        "models": {},
-        "llm_config": OPENAI_CFG,
-    }
-
-
-@pytest.mark.parametrize("reference", ["gpt-4o", None])
-def test_to_llm_kwargs_same_provider_uses_configured_credentials(reference):
-    """To llm kwargs same provider uses configured credentials."""
-    registry = ModelRegistry.from_config({}, OPENAI_CFG)
-    kwargs = registry.to_llm_kwargs(reference)
-    assert kwargs["model"] == (reference or "env-default-model")
-    assert kwargs["provider"] == "openai"
-    assert kwargs["api_key"] == "openai-key"
-
-
-def test_to_llm_kwargs_cross_provider_uses_only_target_credentials(
-    monkeypatch,
-):
-    """To llm kwargs cross provider uses only target credentials."""
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "anthropic-key")
-    registry = ModelRegistry.from_config({"models": {"review": "claude-3.5-sonnet"}}, OPENAI_CFG)
-    assert registry.to_llm_kwargs("review")["api_key"] == "anthropic-key"
-    monkeypatch.delenv("ANTHROPIC_API_KEY")
-    assert registry.to_llm_kwargs("review")["api_key"] is None
-
-
-def test_to_llm_kwargs_threads_azure_deployments():
-    """To llm kwargs threads azure deployments."""
-    cfg = {
-        "provider": "azure",
-        "api_key": "azure-key",
-        "azure_endpoint": "https://azure.example",
-        "azure_api_version": "version",
-    }
-    registry = ModelRegistry.from_config({"models": {"primary": "deployment"}}, cfg)
-    kwargs = registry.to_llm_kwargs("primary")
-    assert kwargs["model"] == "deployment"
-    assert kwargs["provider"] == "azure"
-    assert kwargs["api_key"] == "azure-key"
-    assert kwargs["azure_endpoint"] == "https://azure.example"
-    assert kwargs["azure_api_version"] == "version"
-
-
-def test_to_llm_kwargs_threads_proxy_without_provider_sniffing():
-    """To llm kwargs threads proxy without provider sniffing."""
-    cfg = {**OPENAI_CFG, "base_url": "https://proxy.example/v1"}
-    registry = ModelRegistry.from_config({"models": {"primary": "claude-custom"}}, cfg)
-    kwargs = registry.to_llm_kwargs("primary")
-    assert kwargs["model"] == "claude-custom"
-    assert kwargs["base_url"] == "https://proxy.example/v1"
-    assert kwargs["provider"] == "openai"
-    assert kwargs["api_key"] == "openai-key"
-
-
-def test_explicit_empty_llm_config_does_not_load_global_credentials(
-    monkeypatch,
-):
-    """Explicit empty llm config does not load global credentials."""
-    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
-    monkeypatch.setattr(
-        "psweep.utils.config.get_config",
-        lambda: SimpleNamespace(llm_config=OPENAI_CFG),
-    )
-    registry = ModelRegistry.from_config({}, {})
-    kwargs = registry.to_llm_kwargs(None)
-    assert kwargs["model"] == llm_factory.DEFAULT_MODEL
-    assert kwargs["api_key"] is None
+def test_registry_copies_nested_profile():
+    params = {"logit_bias": {"1": -3}}
+    registry = ModelRegistry.from_config({"models": {"primary": {"model": "m", "params": params}}})
+    params["logit_bias"]["1"] = 0
+    assert registry.get_model("primary").params == {"logit_bias": {"1": -3}}
 
 
 def test_context_windows_remain_separate_from_alias_resolution(tmp_path, monkeypatch):
@@ -228,8 +148,9 @@ def test_context_windows_remain_separate_from_alias_resolution(tmp_path, monkeyp
     resolved = resolve_command_config(command="extract", cli_values={}, config_data=config_data)
     windows = resolved["model_context_windows"]
     assert windows == {"deployment": 20000, "other": 30000}
-    registry = ModelRegistry.from_config(config_data, OPENAI_CFG)
-    kwargs = registry.to_llm_kwargs("primary")
+    kwargs = llm_factory.resolve_llm_kwargs(
+        "primary", models=config_data["models"], llm_config=OPENAI_CFG
+    )
     assert "context_windows" not in kwargs
     assert "context_window" not in kwargs
 

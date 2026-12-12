@@ -705,6 +705,45 @@ def test_models_block_rejects_empty_model_name(tmp_path: Path):
         load_runtime_config_file(config_path)
 
 
+@pytest.mark.parametrize(
+    ("spec", "error"),
+    [
+        ({"model": "m"}, "use the string form"),
+        ({"model": "m", "params": {}, "provider": "azure"}, "provider"),
+        ({"model": "m", "params": {}}, "non-empty mapping"),
+        *[
+            ({"model": "m", "params": {key: value}}, reason)
+            for key, value, reason in [
+                ("reasoning_efort", "high", "did you mean 'reasoning_effort'"),
+                *(("reasoning_effort", v, "invalid value") for v in ("maxx", "default", False)),
+                ("seed", "7", "invalid value"),
+                *(
+                    (k, 1, "owned by the runtime")
+                    for k in ("max_tokens", "store", "response_format", "extra_body")
+                ),
+                *((k, 1, "unknown request param") for k in ("thinking", "top_k")),
+            ]
+        ],
+    ],
+)
+def test_invalid_alias_profile_at_load(tmp_path, spec, error):
+    import yaml
+
+    path = tmp_path / "run.yaml"
+    path.write_text(yaml.safe_dump({"models": {"primary": spec}}))
+    with pytest.raises(RuntimeConfigError, match=f"models.primary.*{error}"):
+        load_runtime_config_file(path)
+
+
+def test_sdk_tunable_set():
+    from psweep.extraction.request_params import tunable_names
+
+    assert tunable_names() == frozenset(
+        "reasoning_effort verbosity seed service_tier temperature top_p stop frequency_penalty "
+        "presence_penalty logit_bias prompt_cache_key".split()
+    )
+
+
 # ── Processing deep validator + model_context_windows (process audit) ─────────
 
 

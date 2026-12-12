@@ -1,22 +1,45 @@
-"""Resolve supported string aliases through the shared LLM factory.
-
-The strict loader accepts ``models: {alias: model-name}`` only. Context
-windows remain a separate model-name map passed directly to LLM clients,
-not folded into aliases. The factory owns provider and credentials for
-all callers.
-"""
+"""Parse string or profiled model aliases. The factory owns client routing."""
 
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
+from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any
 
 from psweep.extraction import llm_factory
+from psweep.extraction.request_params import check_static
 
 
 class ModelRegistryError(ValueError):
     """Report invalid aliases or references at the loader boundary."""
+
+
+def parse_model_alias(name: str, value: Any) -> tuple[str, dict[str, Any] | None]:
+    """Parse both spellings through the same load-time validator."""
+    if not isinstance(name, str) or not name.strip():
+        raise ModelRegistryError(f"models: alias names must be non-empty strings (got {name!r})")
+    path = f"models.{name}"
+    params = None
+    if isinstance(value, Mapping):
+        extra = value.keys() - {"model", "params"}
+        if extra:
+            raise ModelRegistryError(f"{path}: unknown keys {', '.join(sorted(map(str, extra)))}")
+        if "params" not in value:
+            raise ModelRegistryError(f"{path}: use the string form for a model without params")
+        params = value["params"]
+        if not isinstance(params, Mapping) or not params:
+            raise ModelRegistryError(f"{path}.params: expected a non-empty mapping")
+        try:
+            check_static(name, params)
+        except ValueError as exc:
+            raise ModelRegistryError(str(exc)) from exc
+        params = deepcopy(dict(params))
+        value = value.get("model")
+        path += ".model"
+    if not isinstance(value, str) or not value.strip():
+        raise ModelRegistryError(f"{path}: expected a non-empty model string")
+    return value, params
 
 
 @dataclass(frozen=True)
@@ -25,6 +48,7 @@ class ModelDefinition:
 
     tier: str
     model: str
+    params: Mapping[str, Any] | None = None
 
 
 class ModelRegistry:
@@ -45,7 +69,7 @@ class ModelRegistry:
         config_dict: Mapping[str, Any] | None,
         llm_config: Mapping[str, Any] | None = None,
     ) -> ModelRegistry:
-        """Build from the strict loader's plain-string alias map."""
+        """Build from the strict loader's alias map."""
         cfg = config_dict or {}
         if "model_defaults" in cfg:
             message = (
@@ -59,16 +83,11 @@ class ModelRegistry:
         if not isinstance(models, Mapping):
             message = "'models' must be a mapping of alias-name -> model-name"
             raise ModelRegistryError(message)
-        registry = cls(
-            tiers={name: ModelDefinition(tier=name, model=model) for name, model in models.items()},
-            llm_config=llm_config,
-        )
-        registry._validate_structure()
-        registry._tiers = {
-            name: ModelDefinition(tier=name, model=definition.model.strip())
-            for name, definition in registry._tiers.items()
-        }
-        return registry
+        tiers = {}
+        for name, value in models.items():
+            model, params = parse_model_alias(name, value)
+            tiers[name] = ModelDefinition(name, model.strip(), params)
+        return cls(tiers, llm_config)
 
     def get_model(self, tier_name: str | None) -> ModelDefinition:
         """Resolve an alias, literal, or omitted environment model."""
@@ -82,14 +101,6 @@ class ModelRegistry:
             return self._tiers[tier_name]
         return ModelDefinition(tier=tier_name, model=tier_name)
 
-    def to_llm_kwargs(self, tier_name: str | None) -> dict[str, Any]:
-        """Resolve client kwargs through shared credential handling."""
-        return llm_factory.resolve_llm_kwargs(
-            self.get_model(tier_name).model,
-            models={},  # Do not resolve an already-concrete model as an alias.
-            llm_config=self._llm_config,
-        )
-
     def validate(self, *, references: Iterable[str | None] | None = None) -> None:
         """Validate aliases and references."""
         self._validate_structure()
@@ -100,16 +111,12 @@ class ModelRegistry:
 
     def _validate_structure(self) -> None:
         for name, definition in self._tiers.items():
-            if not isinstance(name, str) or not name.strip():
-                message = f"Model alias names must be non-empty strings (got {name!r})"
-                raise ModelRegistryError(message)
-            if not isinstance(definition.model, str) or not definition.model.strip():
-                message = (
-                    f"Model alias '{name}' must map to a "
-                    "non-empty model string; use "
-                    "'models: {alias: model-name}', not a long-form mapping"
-                )
-                raise ModelRegistryError(message)
+            parse_model_alias(
+                name,
+                definition.model
+                if definition.params is None
+                else {"model": definition.model, "params": definition.params},
+            )
 
 
 __all__ = [

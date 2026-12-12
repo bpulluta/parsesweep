@@ -44,6 +44,13 @@ def test_literal_model_string_passes_through_when_not_an_alias():
     )
 
 
+def test_concrete_model_is_not_resolved_as_a_second_alias():
+    kwargs = llm_factory.resolve_llm_kwargs(
+        "primary", models={"primary": "secondary", "secondary": "other"}, llm_config={}
+    )
+    assert kwargs["model"] == "secondary"
+
+
 def test_default_model_alias_used_when_no_stage_value():
     """Default model alias used when no stage value."""
     models = {"fast": "gpt-4o-mini", "accurate": "gpt-5"}
