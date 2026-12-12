@@ -14,7 +14,12 @@ from psweep.exceptions import SchemaValidationError
 from psweep.utils.error_taxonomy import normalize_error_records
 from psweep.utils.file_io import atomic_write
 from psweep.utils.item_matcher import get_nested_value
-from psweep.utils.page_range import PageRanges, format_page_ranges, ranges_from_pages
+from psweep.utils.page_range import (
+    PageRanges,
+    format_page_ranges,
+    page_numbers,
+    ranges_from_pages,
+)
 from psweep.extraction.schema_utils import (
     record_validator as load_record_validator,
     validate_payload,
@@ -81,21 +86,40 @@ def record_extraction_scope(
     parser_scope: dict | None = None,
     targeting_incomplete: bool = False,
     visual_pages: list[int] | None = None,
+    auto_targeted: bool = False,
 ) -> None:
-    """Retain selected-input limitations in the canonical result."""
+    """Retain selected-input limitations in the canonical result.
+
+    ``auto_targeted`` marks ``page_ranges`` chosen by automatic page targeting.
+    Once another selected page was read, a selected page no parser could read is
+    then reported like a page the cap left out (or as image-only when its image
+    was sent), not as partial parser coverage.
+    """
     coverage = dict(getattr(result, "coverage", None) or {})
     warnings = list(getattr(result, "validation_notes", None) or [])
+    scope = parser_scope or {}
+    extracted = scope.get("extracted_pages", [])
+    unreadable = [e["page"] for e in scope.get("pages") or () if e["status"] == "unreadable"]
+    tolerated = unreadable if auto_targeted and page_ranges is not None and extracted else []
+    left_out = [page for page in tolerated if page not in (visual_pages or ())]
     if page_ranges is not None:
         coverage["selected_page_ranges"] = [list(rng) for rng in page_ranges]
         warnings.append(
             f"Extraction limited to selected pages {format_page_ranges(page_ranges)}; "
             "not a full-document coverage guarantee."
         )
+    if omitted_page_ranges or left_out:
+        omitted = ranges_from_pages([*page_numbers(omitted_page_ranges or ()), *left_out])
+        coverage["omitted_page_ranges"] = [list(rng) for rng in omitted]
     if omitted_page_ranges:
-        coverage["omitted_page_ranges"] = [list(rng) for rng in omitted_page_ranges]
         warnings.append(
             "Page targeting left out relevant pages "
             f"{format_page_ranges(omitted_page_ranges)} to stay within max_selected_pages."
+        )
+    if left_out:
+        warnings.append(
+            f"Page targeting left out unreadable pages {_pages(left_out)}: "
+            "they could not be read as text or OCR."
         )
     if targeting_incomplete:
         coverage["targeting_incomplete"] = True
@@ -108,20 +132,17 @@ def record_extraction_scope(
         warnings.append(
             "Extraction limited to selected sections; not a full-document coverage guarantee."
         )
-    scope = parser_scope or {}
     if scope.get("page_count") is not None:
         coverage["page_count"] = scope["page_count"]
-        extracted = scope.get("extracted_pages", [])
         coverage["extracted_pages"] = extracted
-        coverage["parser_partial"] = set(scope["selected_pages"]) != set(extracted)
-        unreadable = [e["page"] for e in scope.get("pages") or () if e["status"] == "unreadable"]
+        coverage["parser_partial"] = set(scope["selected_pages"]) - set(tolerated) != set(extracted)
         if unreadable:
             coverage["unreadable_pages"] = unreadable
         if coverage["parser_partial"]:
             warnings.append(
                 f"PDF pages {_pages(unreadable)} could not be read as text or OCR; "
                 "not all requested source pages were extracted."
-                if unreadable
+                if unreadable and not tolerated
                 else "PDF parser coverage is partial: missing selected pages; "
                 "not all requested source pages were extracted."
             )

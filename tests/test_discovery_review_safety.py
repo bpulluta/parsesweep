@@ -535,3 +535,28 @@ def test_evidence_schema_and_semantic_checks_stay_strict(field, value):
     reviewer = DocumentReviewer(document_description="records", coverage={"known": "need"})
     evidence = {**_EVIDENCE, field: value}
     assert not reviewer._valid_evidence(evidence, primary=True)
+
+
+def test_configured_context_window_refuses_a_review_before_sending(tmp_path, monkeypatch):
+    """The run's windows reach the real review client: refused unsent, retryable, usage known."""
+    from psweep.discovery.engine import DiscoveryEngine
+
+    record = _record(tmp_path)
+    sent = []
+    monkeypatch.setattr(
+        "psweep.extraction.llm_client.completion", lambda **params: sent.append(params)
+    )
+    _, _, costs = DiscoveryEngine()._run_document_review(
+        [record],
+        {"document_description": "records"},
+        [],
+        tmp_path / "cache",
+        context_windows={"fixture": 1},
+    )
+    assert sent == []
+    assert record["review_error"] == (
+        "LLM grade call failed: context_window_exceeded (RequestNotAdmittedError)"
+    )
+    assert record["review_retryable"] is True
+    assert "review_usage_unknown" not in record
+    assert costs["llm_calls"] == 0

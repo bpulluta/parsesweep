@@ -240,8 +240,13 @@ def build_llm_client(
     models: dict[str, Any] | None = None,
     llm_config: dict[str, Any] | None = None,
     default_model: str | None = None,
+    context_windows: dict[str, int] | None = None,
 ) -> Any:
-    """Build a configured LLMClient for a stage's model value."""
+    """Build a configured LLMClient for a stage's model value.
+
+    ``context_windows`` is the run's ``model_context_windows`` map; every
+    stage passes it so an over-budget request fails before it is sent.
+    """
     # LLMClient imports model defaults and detection from this module.
     from .llm_client import LLMClient
 
@@ -257,4 +262,4 @@ def build_llm_client(
             "Pin your model in run.yaml models: block or pass --model.",
             DEFAULT_MODEL,
         )
-    return LLMClient(**kwargs)
+    return LLMClient(**kwargs, context_windows=context_windows)

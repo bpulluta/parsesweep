@@ -295,7 +295,7 @@
             },
             "omitted_page_ranges": {
               "$ref": "#/definitions/page_ranges",
-              "description": "Pages page targeting found relevant but left out to stay within max_selected_pages."
+              "description": "Pages page targeting found relevant but left out: beyond max_selected_pages, or selected but unreadable and not sent as an image."
             },
             "section_filtered": {
               "type": "boolean"

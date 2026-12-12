@@ -7,16 +7,32 @@ import json
 import os
 import re
 from pathlib import Path
+from types import SimpleNamespace
 
+import litellm
 import pytest
 
 from dataclasses import replace
 
+from psweep.exceptions import ResponseOutcomeError
+from psweep.extraction.llm_client import LLMClient
 from psweep.extraction.page_locator import PageLocator, PageSelection
 from psweep.extraction.prepared_document import capture_source
 from psweep.extraction.provenance import SourceContext
 from psweep.extraction import page_locator
+from psweep.extraction.request_policy import RequestNotAdmittedError
 from psweep.utils.page_range import page_numbers
+
+_PROXY = "https://proxy.example.invalid/v1"
+
+
+def _provider_answer(content, finish="stop"):
+    """A provider reply as the real LLMClient receives it."""
+    message = SimpleNamespace(content=content, refusal=None)
+    return SimpleNamespace(
+        choices=[SimpleNamespace(finish_reason=finish, message=message)],
+        usage=SimpleNamespace(prompt_tokens=10, completion_tokens=5),
+    )
 
 
 class _FakeClient:
@@ -515,6 +531,51 @@ class TestReferences:
         assert loc.incomplete
         assert not loc._cache_path(pdf).exists()
 
+    @pytest.mark.parametrize(
+        ("reply", "failure", "reason"),
+        [
+            ({"data": {}}, None, "reference response did not contain ranges"),
+            (
+                {"data": {"ranges": [{"start": 2}]}},
+                None,
+                "reference response contained malformed range bounds",
+            ),
+            (
+                {"data": {"ranges": [{"start": 90, "end": 99}]}},
+                None,
+                "reference response contained a range outside the document",
+            ),
+            (None, RuntimeError("response body secret"), "reference request failed"),
+            (
+                None,
+                RequestNotAdmittedError("request details secret"),
+                "reference request was not admitted",
+            ),
+        ],
+    )
+    def test_reference_failure_reason_is_bounded(
+        self, tmp_path, monkeypatch, caplog, reply, failure, reason
+    ):
+        class Client:
+            def __init__(self):
+                self.calls = 0
+
+            def extract(self, **_kwargs):
+                self.calls += 1
+                if self.calls == 1:
+                    return {"data": {"ranges": [{"start": 10, "end": 10}]}}
+                if failure:
+                    raise failure
+                return reply
+
+        client = Client()
+        caplog.set_level("DEBUG", logger="psweep.extraction.page_locator")
+        pdf, locator, selection = self._locate(tmp_path, monkeypatch, client)
+        assert selection == PageSelection(((10, 10),))
+        assert locator.incomplete == reason
+        assert not locator._cache_path(pdf).exists()
+        assert "secret" not in caplog.text
+
     def test_outline_drops_running_headers_and_footers(self):
         pages = ["Head\nA one\nFoot", "Head\nB  two\nFoot", "Head\nC three\nFoot"]
         assert PageLocator._outline(pages) == "[page 1] A one\n[page 2] B two\n[page 3] C three"
@@ -734,6 +795,170 @@ class TestStrictRangeAnswers:
         with capture_source(source) as captured:
             assert locator.locate(captured) is None
         assert not locator.incomplete
+
+    @pytest.mark.parametrize(
+        ("reply", "failure", "reason"),
+        [
+            ({"data": {}}, None, "locator response did not contain ranges"),
+            (
+                {"data": {"ranges": [{"start": 2}]}},
+                None,
+                "locator response contained malformed range bounds",
+            ),
+            (
+                {"data": {"ranges": [{"start": 90, "end": 99}]}},
+                None,
+                "locator response contained a range outside the document",
+            ),
+            (
+                None,
+                ResponseOutcomeError("provider returned no content", code="response_empty"),
+                "locator response was empty",
+            ),
+            (None, RuntimeError("response body secret"), "locator request failed"),
+            (
+                None,
+                RequestNotAdmittedError("request details secret"),
+                "locator request was not admitted",
+            ),
+        ],
+    )
+    def test_incomplete_reason_is_bounded_and_distinguishes_failure_types(
+        self, tmp_path, monkeypatch, caplog, reply, failure, reason
+    ):
+        source = tmp_path / "doc.pdf"
+        source.write_bytes(b"fixture")
+        locator = PageLocator("rates", trigger_chars=0, context_pages=0)
+
+        class Client:
+            def extract(self, **_kwargs):
+                if failure:
+                    raise failure
+                return reply
+
+        monkeypatch.setattr(locator, "_ensure_client", Client)
+        monkeypatch.setattr(
+            "psweep.extraction.pdf_utils.extract_pages_text", lambda _p, **_k: ["rates"]
+        )
+        caplog.set_level("DEBUG", logger="psweep.extraction.page_locator")
+        with capture_source(source) as captured:
+            assert locator.locate(captured) is None
+        assert locator.incomplete == reason
+        assert "secret" not in caplog.text
+
+    @staticmethod
+    def _through_real_client(
+        tmp_path, monkeypatch, answers, *, page="rates", cached=False, **kwargs
+    ):
+        """Locate through the real LLMClient; only the provider call is replaced."""
+        source = tmp_path / "doc.pdf"
+        source.write_bytes(b"fixture")
+        kwargs.setdefault("description", "rates")
+        locator = PageLocator(
+            kwargs.pop("description"),
+            trigger_chars=0,
+            context_pages=0,
+            llm_config={"provider": "openai", "api_key": "k", "base_url": _PROXY},
+            **kwargs,
+        )
+        sent = []
+
+        def completion(**params):
+            sent.append(params)
+            answer = answers[len(sent) - 1]
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+
+        monkeypatch.setattr("psweep.extraction.llm_client.completion", completion)
+        monkeypatch.setattr(
+            "psweep.extraction.pdf_utils.extract_pages_text", lambda _p, **_k: [page]
+        )
+        with capture_source(source) as captured:
+            selection = locator.locate(captured)
+        assert isinstance(locator._client, LLMClient)
+        assert locator._cache_path(source).exists() is cached
+        return locator, selection, sent
+
+    @pytest.mark.parametrize("stage", ["locator", "reference"])
+    @pytest.mark.parametrize(
+        ("answer", "reason", "sends"),
+        [
+            (_provider_answer(" \n "), "response was empty", 2),
+            (
+                _provider_answer("No further references secret."),
+                "response was not a JSON object",
+                2,
+            ),
+            (_provider_answer("[1, 2]"), "response was not a JSON object", 2),
+            (_provider_answer('{"ranges": []}', finish="length"), "response was truncated", 1),
+            (
+                _provider_answer('{"ranges": []}', finish="content_filter"),
+                "response was refused",
+                1,
+            ),
+            (
+                litellm.BadRequestError(message="secret", model="m", llm_provider="openai"),
+                "request failed",
+                1,
+            ),
+        ],
+    )
+    def test_real_client_outcomes_reach_their_reasons(
+        self, tmp_path, monkeypatch, caplog, stage, answer, reason, sends
+    ):
+        caplog.set_level("DEBUG", logger="psweep")
+        first = _provider_answer('{"ranges": [{"start": 1, "end": 1}]}')
+        answers = [answer] * sends if stage == "locator" else [first, *[answer] * sends]
+        locator, selection, sent = self._through_real_client(
+            tmp_path, monkeypatch, answers, model="gemini-3.5-flash"
+        )
+        assert locator.incomplete == f"{stage} {reason}"
+        assert selection == (None if stage == "locator" else PageSelection(((1, 1),)))
+        assert len(sent) == len(answers)
+        assert "secret" not in caplog.text
+
+    @pytest.mark.parametrize("stage", ["locator", "reference"])
+    @pytest.mark.parametrize(
+        "rejected",
+        [
+            " \n ",
+            'The cited schedule is on page 1:\n```json\n{"ranges": []}\n```',
+            "[1, 2]",
+        ],
+    )
+    def test_real_client_repairs_one_rejected_answer(
+        self, tmp_path, monkeypatch, caplog, stage, rejected
+    ):
+        caplog.set_level("DEBUG", logger="psweep")
+        located = _provider_answer('{"ranges": [{"start": 1, "end": 1}]}')
+        none = _provider_answer('{"ranges": []}')
+        bad = _provider_answer(rejected)
+        answers = [bad, located, none] if stage == "locator" else [located, bad, none]
+        locator, selection, sent = self._through_real_client(
+            tmp_path, monkeypatch, answers, model="gemini-3.5-flash", cached=True
+        )
+        assert locator.incomplete is None
+        assert selection == PageSelection(((1, 1),))
+        assert len(sent) == 3
+        repaired = 0 if stage == "locator" else 1
+        original, retry = sent[repaired]["messages"], sent[repaired + 1]["messages"]
+        assert retry[: len(original)] == original
+        assert [turn["role"] for turn in retry[len(original) :]] == ["user"]
+        assert retry[-1]["content"].startswith("Your previous answer was empty or not")
+        assert "cited schedule" not in retry[-1]["content"]
+
+    @pytest.mark.parametrize("stage", ["locator", "reference"])
+    def test_real_client_admission_failure_reaches_its_reason(self, tmp_path, monkeypatch, stage):
+        oversized = "rates " + "filler " * 30_000  # beyond gpt-4's pinned 8,192-token window
+        options = {"description": oversized} if stage == "locator" else {"page": oversized}
+        answers = [_provider_answer('{"ranges": [{"start": 1, "end": 1}]}')]
+        locator, selection, sent = self._through_real_client(
+            tmp_path, monkeypatch, answers, model="gpt-4", **options
+        )
+        assert locator.incomplete == f"{stage} request was not admitted"
+        assert len(sent) == (0 if stage == "locator" else 1)
+        assert selection == (None if stage == "locator" else PageSelection(((1, 1),)))
 
     def test_ordered_ranges_are_clamped_and_overlaps_normalized(self, tmp_path, monkeypatch):
         source = tmp_path / "doc.pdf"

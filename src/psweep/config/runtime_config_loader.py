@@ -274,7 +274,7 @@ def _validate_model_context_windows_block(windows: Any) -> None:
     """Validate the optional top-level ``model_context_windows`` map.
 
     Maps a model/deployment name to its context window in prompt tokens, used to
-    fail fast before an over-budget extraction request. No model names are
+    fail fast before an over-budget request from any LLM stage. No model names are
     hardcoded anywhere; this is the only place a window is declared. Must be a
     mapping of non-empty strings to positive integers.
     """
@@ -1246,7 +1246,7 @@ def resolve_command_config(
     if section_name == "compilation":
         merged["_reconciliation_model"] = (cfg.get("extraction") or {}).get("model")
 
-    # Top-level per-model context-window map feeds the extraction fail-fast
+    # Top-level per-model context-window map feeds every LLM stage's fail-fast
     # guard; passed through untouched (no model names hardcoded in code).
     if "model_context_windows" in cfg:
         merged["model_context_windows"] = cfg.get("model_context_windows")

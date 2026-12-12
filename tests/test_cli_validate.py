@@ -432,6 +432,27 @@ def test_judge_workers_default_to_the_shared_concurrency(s2, fake, monkeypatch):
     assert set(seen) == {DEFAULT_MAX_CONCURRENT}
 
 
+def test_judge_client_applies_the_configured_context_windows(fake, monkeypatch):
+    from psweep import validation
+
+    windows = {"m-judge": 64}
+    bench = Bench(fake, 4)
+    bench.write_run(None, model_context_windows=windows)
+    for i, model in enumerate(("primary", "a")):
+        bench.script(model, {t: {"x": row[i]} for t, row in S2.items()})
+    bench.write_docs()
+    bench.extract_compile()
+    built = []
+    real = validation.build_llm_client
+    monkeypatch.setattr(
+        validation, "build_llm_client", lambda *a, **k: built.append(real(*a, **k)) or built[-1]
+    )
+    fake.verdict = judge_by(set())
+    bench.write_run({"models": ["a"], "judge": "judge"}, model_context_windows=windows)
+    bench.validate()
+    assert [client.context_windows for client in built] == [windows]
+
+
 def test_s6_add_a_model(s2, fake):
     s2.write_run({"models": ["a", "b", "c"], "judge": "judge"})
     fake.calls.clear()

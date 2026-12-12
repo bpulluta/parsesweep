@@ -7,6 +7,86 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed (an unreadable page chosen by automatic page targeting no longer blocks reuse)
+- Automatic page targeting can select a page no parser can read, such as a
+  section title slide drawn as an image. Such a record was `parser_partial`, so
+  it was never reused and its document was extracted again (paid) on every run.
+  When automatic targeting chose the pages and at least one other selected page
+  was read, such a page is now reported like a page the `max_selected_pages`
+  cap left out: the record warns `Page targeting left out unreadable pages N`,
+  lists it in `coverage.omitted_page_ranges` (or, if `input_mode` sent its image,
+  only in `image_only_pages`), is not `parser_partial` and is reused.
+  `unreadable_pages` still names it. Manual ranges, whole documents and
+  selections with no readable page are unchanged and stay `parser_partial`.
+- Cost and cache impact: no prompt, version or fingerprint changes. Records that
+  were reusable stay reused. A `parser_partial` record this now covers was never
+  reused, so it is extracted once more on the next run and reused afterwards.
+
+### Fixed (page-locator empty or non-JSON answers get one feedback generation)
+- An empty page-locator answer, or one that was not a JSON object, ended that
+  locate or reference pass. The document was then extracted from the pages found
+  so far with `targeting_incomplete`, was never reused, and was located again
+  (paid) on the next run. Primary extraction already asks once more for such
+  answers with a feedback message; the page locator now sends the same message,
+  at most once per locator request. Truncated or refused answers and failed or
+  non-admitted requests are still never asked again. A second rejected answer
+  still fails the pass with the same reason.
+- Cost: at most one extra locator request per rejected answer. Cache impact:
+  none. Prompts, the locator version and all fingerprints are unchanged, so
+  existing page selections and records are reused. A repaired selection is
+  cached like any complete one.
+
+### Fixed (unpriced models are no longer metered as free)
+- LiteLLM prices some model names missing from its pinned catalog (for example
+  new reasoning-model names) at $0 instead of failing. Those calls were recorded
+  as a known $0.00 with no unknown-cost call, although the run plan already
+  listed the model as `Price unknown`. A zero cost for a model without a catalog
+  price is now unknown: the call counts in `unknown_cost_calls` and its cost is
+  null. Catalogued models, including free ones, and every positive cost are
+  unchanged.
+- Cache impact: none. Cost is not part of any fingerprint or cache key; existing
+  records keep their stored cost.
+
+### Fixed (`model_context_windows` applies to every LLM stage)
+- `model_context_windows` reached only the primary extraction client. The page
+  and section locators, discovery document review (including escalation),
+  reconciliation and the validation judge built their clients without it, so an
+  over-window request to a model the runtime does not know was sent and paid
+  for. Every stage now passes the run's windows to its client, and an
+  over-window request is refused before it is sent. Audio transcription is
+  unchanged: audio requests are not measured.
+- A review refused before sending is a retryable `context_window_exceeded`
+  failure and is no longer marked as having unknown usage.
+- Cache impact: none for configs without `model_context_windows` (no shipped
+  config sets it). The key is excluded from the discovery completion
+  fingerprint, so changing it does not re-run discovery. Locator page
+  selections, review grades, judge and reconciliation caches are unchanged.
+  Extraction records already included the key, as before.
+
+### Fixed (page-locator answer outcomes and non-object JSON answers)
+- Empty, non-JSON, truncated and refused page-locator answers were reported as
+  `request failed`, because the locator did not ask the LLM client to classify
+  answer outcomes. They now report `response was empty`, `response was not a JSON
+  object`, `response was truncated` or `response was refused`; `request failed` is
+  left for provider failures. A length-terminated or refused answer is now
+  rejected even when it parses, instead of counting as "no section" or "no further
+  references" and caching that scope as complete.
+- A JSON answer that is not an object, such as an array, is now rejected as
+  `response_not_json` with its usage, for every LLM caller. It used to raise an
+  internal error, so primary extraction lost the call's usage and skipped its one
+  feedback generation, and discovery review counted it as a route failure and
+  stopped using that route for the rest of the run.
+- No prompt, review cache key, locator version or extraction fingerprint changes:
+  existing grades, page selections and records are reused.
+
+### Fixed (scoped PDF coverage)
+- Selecting only unreadable raster pages no longer promotes their native
+  captions to complete evidence via the text-only fallback. The PDF
+  representation version changes: existing PDF extraction records and
+  automatic PDF page selections miss reuse once (paid when rerun); raw
+  OCR caches, non-PDF fingerprints, review prompts and validation rules
+  are unchanged.
+
 ### Fixed (run --target-limit pilots share extraction with full runs)
 - `run --target-limit/-n N` extracts the first N targets' documents and shared
   sources from the consolidated curated set instead of the per-run
@@ -66,8 +146,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `2 pages name the target; pages.auto_locate.max_selected_pages is 1`. A document
   whose identity pages alone exceed `max_selected_pages` is held before the paid
   locator call, not after it.
+- Page-locator failures now distinguish missing ranges, malformed bounds,
+  out-of-document ranges, request failures and request non-admission with bounded
+  reasons. An explicit empty range list remains a valid "no further references";
+  response and exception text is not logged.
 - No prompt, review cache key or locator version changes: existing grades, page
-  selections and records are reused. New crawls of a page no longer yield its chrome,
+  selections and records are reused; the new failure reasons do not change
+  extraction behavior or cache identity. New crawls of a page no longer yield its chrome,
   fragment and self-links; earlier downloads are left in place.
 
 ### Fixed (search redirects, crawl cap ranking, malformed review grades, line-numbered quotes)

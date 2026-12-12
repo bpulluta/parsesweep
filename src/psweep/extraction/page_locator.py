@@ -49,8 +49,9 @@ from psweep.utils.page_range import (
     page_numbers,
     ranges_from_pages,
 )
-from psweep.exceptions import APIKeyError
+from psweep.exceptions import APIKeyError, ResponseOutcomeError
 from . import pdf_utils
+from .document_extractor import feedback_turns
 from .request_policy import RequestNotAdmittedError
 from .llm_factory import request_identity, resolve_llm_kwargs
 from .provenance import SourceContext, prepend_source_context
@@ -162,6 +163,7 @@ class _BaseLocator:
         model: str | None = None,
         models: dict[str, Any] | None = None,
         llm_config: dict | None = None,
+        context_windows: dict[str, int] | None = None,
         trigger_chars: int = DEFAULT_PAGE_TRIGGER_CHARS,
         keywords: list[str] | None = None,
         snippet_chars: int = 600,
@@ -172,6 +174,7 @@ class _BaseLocator:
         self._model = model
         self._models = models
         self._llm_config = llm_config
+        self._context_windows = context_windows
         self.trigger_chars = int(trigger_chars)
         self._snippet_chars = max(120, int(snippet_chars))
         if keywords is not None and (
@@ -186,6 +189,7 @@ class _BaseLocator:
         self._client: Any = None
         # Why the last ``locate`` could not establish a complete selection; None when it did.
         self.incomplete: str | None = None
+        self._last_range_failure: str | None = None
         self._source_context = source_context
         self._subjects = normalize_subjects(subjects)
 
@@ -245,12 +249,14 @@ class _BaseLocator:
             batch = pending.pop(0)
             requests += 1
             if requests > MAX_INDEX_REQUESTS:
+                self._last_range_failure = "index_request_limit"
                 logger.debug("Locator index needs more than %d requests", MAX_INDEX_REQUESTS)
                 return None
             try:
                 answer = ask(batch)
             except RequestNotAdmittedError:
                 if len(batch) == 1:
+                    self._last_range_failure = "request_not_admitted"
                     return None
                 middle = len(batch) // 2
                 pending[:0] = [batch[:middle], batch[middle:]]
@@ -283,7 +289,10 @@ class _BaseLocator:
             ):
                 raise APIKeyError
             self._client = build_llm_client(
-                self._model, models=self._models, llm_config=self._llm_config
+                self._model,
+                models=self._models,
+                llm_config=self._llm_config,
+                context_windows=self._context_windows,
             )
         return self._client
 
@@ -369,6 +378,7 @@ class PageLocator(_BaseLocator):
         model: str | None = None,
         models: dict[str, Any] | None = None,
         llm_config: dict | None = None,
+        context_windows: dict[str, int] | None = None,
         trigger_chars: int = DEFAULT_PAGE_TRIGGER_CHARS,
         max_selected_pages: int = DEFAULT_MAX_SELECTED_PAGES,
         keywords: list[str] | None = None,
@@ -382,6 +392,7 @@ class PageLocator(_BaseLocator):
             model=model,
             models=models,
             llm_config=llm_config,
+            context_windows=context_windows,
             trigger_chars=trigger_chars,
             keywords=keywords,
             snippet_chars=snippet_chars,
@@ -447,40 +458,84 @@ class PageLocator(_BaseLocator):
     def _ask_ranges(
         self, page_total: int, *, system: str, user_prompt: str
     ) -> list[tuple[int, int]] | None:
-        """Return the ranges an answer names, clamped to the document.
+        """Return valid answer ranges, clamping only ranges that overlap the document.
 
-        An empty list is a valid "none". ``None`` means the call failed or any
-        member was malformed, so no subset of the answer is authoritative.
+        An empty list is a valid "none". ``None`` means the request or answer
+        failed; ``_last_range_failure`` keeps the bounded reason. An empty or
+        non-JSON answer gets the same single feedback generation as primary
+        extraction; truncation, refusal and request failures are never re-asked.
         """
-        try:
-            result = self._ensure_client().extract(
-                text=user_prompt,
-                schema=_LOCATE_SCHEMA,
-                system_prompt=system,
-                user_prompt=user_prompt,
-                suppress_errors=True,
-                admit=True,
-            )
-        except (APIKeyError, RequestNotAdmittedError):
-            raise
-        except Exception as exc:  # noqa: BLE001 - fall back to no targeting
-            logger.debug("Page locator LLM call failed: %s", exc)
-            return None
+        self._last_range_failure = None
+        follow_up = None
+        while True:
+            try:
+                result = self._ensure_client().extract(
+                    text=user_prompt,
+                    schema=_LOCATE_SCHEMA,
+                    system_prompt=system,
+                    user_prompt=user_prompt,
+                    suppress_errors=True,
+                    admit=True,
+                    strict_outcomes=True,
+                    **({"follow_up": follow_up} if follow_up else {}),
+                )
+                break
+            except RequestNotAdmittedError:
+                self._last_range_failure = "request_not_admitted"
+                raise
+            except APIKeyError:
+                raise
+            except ResponseOutcomeError as exc:
+                logger.debug("Page locator response rejected (%s)", exc.code)
+                if follow_up is None and exc.repairable:
+                    follow_up = feedback_turns(exc, None, None)
+                    continue
+                self._last_range_failure = exc.code
+                return None
+            except Exception:  # noqa: BLE001 - fall back to no targeting
+                self._last_range_failure = "request_failed"
+                logger.debug("Page locator LLM request failed")
+                return None
 
-        data = result.get("data") if isinstance(result, dict) else None
-        ranges = data.get("ranges") if isinstance(data, dict) else None
+        data = result["data"]
+        if "ranges" not in data:
+            self._last_range_failure = "ranges_missing"
+            return None
+        ranges = data["ranges"]
         if not isinstance(ranges, list):
+            self._last_range_failure = "malformed_response"
             return None
         valid = []
         for rng in ranges:
             bounds = (rng.get("start"), rng.get("end")) if isinstance(rng, dict) else (None, None)
             if any(type(bound) is not int for bound in bounds) or bounds[0] > bounds[1]:
+                self._last_range_failure = "malformed_bounds"
+                return None
+            if bounds[1] < 1 or bounds[0] > page_total:
+                self._last_range_failure = "out_of_document_range"
                 return None
             start, end = max(1, bounds[0]), min(page_total, bounds[1])
             if start > end:
+                self._last_range_failure = "out_of_document_range"
                 return None
             valid.append((start, end))
         return valid
+
+    def _range_failure_message(self, stage: str) -> str:
+        reason = {
+            "response_empty": "response was empty",
+            "response_not_json": "response was not a JSON object",
+            "response_truncated": "response was truncated",
+            "response_refused": "response was refused",
+            "ranges_missing": "response did not contain ranges",
+            "malformed_response": "response was malformed",
+            "malformed_bounds": "response contained malformed range bounds",
+            "out_of_document_range": "response contained a range outside the document",
+            "request_failed": "request failed",
+            "request_not_admitted": "request was not admitted",
+            "index_request_limit": "exceeded the locator request limit",
+        }.get(self._last_range_failure, "returned no valid page ranges")
+        return f"{stage} {reason}"
 
     def _confirm_with_llm(self, pages: list[str], candidates: list[int]) -> list[int] | None:
         """Ask which candidate pages hold the section; return them in page order."""
@@ -558,7 +613,7 @@ class PageLocator(_BaseLocator):
             except RequestNotAdmittedError:
                 ranges = None
             if ranges is None:
-                self.incomplete = "a reference request returned no valid page ranges"
+                self.incomplete = self._range_failure_message("reference")
                 break
             added = []
             for start, end in ranges:
@@ -633,6 +688,7 @@ class PageLocator(_BaseLocator):
     def locate(self, source: CapturedSource) -> PageSelection | None:
         """Return a scope from captured pages, retaining original cache locations."""
         self.incomplete = None
+        self._last_range_failure = None
         pdf_path = source.path
 
         if pdf_path.suffix.lower() != ".pdf":
@@ -675,7 +731,7 @@ class PageLocator(_BaseLocator):
 
         primary = self._confirm_with_llm(pages, candidates)
         if primary is None:
-            self.incomplete = "the locator model returned no valid page selection"
+            self.incomplete = self._range_failure_message("locator")
         if not primary:
             return None
 

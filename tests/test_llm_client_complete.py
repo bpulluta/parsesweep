@@ -234,6 +234,21 @@ def test_unpriced_or_unmetered_proxy_replies_are_unknown_cost(model, usage):
     assert client.usage["unknown_cost_calls"] == 1
 
 
+@pytest.mark.parametrize(
+    ("model", "tokens", "cost", "unknown"),
+    [("gpt-5.99-fixture", (1500, 170), None, 1), ("gemini-3.5-flash", (0, 0), 0.0, 0)],
+)
+def test_a_zero_price_is_free_only_for_a_catalogued_model(model, tokens, cost, unknown):
+    """litellm prices some unmapped names at 0/0; that zero is not a measured cost."""
+    client = _proxy(model)
+    response = _proxy_response(model=model)
+    response.usage = litellm.Usage(prompt_tokens=tokens[0], completion_tokens=tokens[1])
+    with patch("psweep.extraction.llm_client.completion", return_value=response):
+        reply = client.complete(MESSAGES)
+    assert reply.usage["cost"] == cost
+    assert client.usage["unknown_cost_calls"] == unknown
+
+
 def test_provider_failures_are_sanitized():
     client = _proxy()
     failure = RuntimeError("Connection error. internal-host.example secret-token")
@@ -408,7 +423,7 @@ def test_extraction_error_records_classify_provider_failures(monkeypatch, failur
     assert "sk-123" not in record["message"] and "://" not in record["message"]
 
 
-# --- Step 8: explicit response outcomes (opt-in, extraction only) -------------
+# --- Step 8: explicit response outcomes (opt-in: extraction, page locator) ----
 
 
 def _extract(client, reply, **kwargs):
@@ -449,7 +464,13 @@ def test_other_callers_keep_accepting_length_terminated_json():
 
 
 @pytest.mark.parametrize(
-    ("content", "code"), [(None, "response_empty"), ("not json", "response_not_json")]
+    ("content", "code"),
+    [
+        (None, "response_empty"),
+        ("not json", "response_not_json"),
+        ("[1, 2]", "response_not_json"),
+        ('"text"', "response_not_json"),
+    ],
 )
 def test_strict_extraction_classifies_unusable_answers_as_repairable(content, code):
     from psweep.exceptions import ResponseOutcomeError
@@ -460,13 +481,14 @@ def test_strict_extraction_classifies_unusable_answers_as_repairable(content, co
     assert caught.value.usage["cost"] == 0.02
 
 
-@pytest.mark.parametrize("content", [None, "not json"])
+@pytest.mark.parametrize("content", [None, "not json", "[1, 2]"])
 def test_non_strict_unusable_answers_stay_plain_extraction_errors(content):
     from psweep.exceptions import ResponseOutcomeError
 
     with pytest.raises(ExtractionError) as caught:
         _extract(_proxy(), _reply(content=content))
     assert not isinstance(caught.value, ResponseOutcomeError)
+    assert caught.value.usage["cost"] == 0.02
 
 
 def test_follow_up_messages_follow_the_unchanged_original_request():

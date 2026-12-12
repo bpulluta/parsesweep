@@ -329,6 +329,18 @@ def test_failed_ocr_leaves_the_raster_page_unreadable_not_extracted(tmp_path, mo
     assert meta["used_ocr"] is False
 
 
+def test_selecting_only_a_captioned_scan_does_not_certify_its_text_layer(tmp_path, monkeypatch):
+    def captioned_scan(page):
+        _raster(page)
+        _text("Rate schedule")(page)
+
+    pdf = _build(tmp_path / "rates.pdf", [_text(_PROSE), captioned_scan])
+    monkeypatch.setattr(pdf_utils, "_ocr_page", lambda page: page.get_text())
+    text, meta = pdf_utils.extract_text_from_pdf(pdf, ((2, 2),), return_meta=True)
+    assert "Rate schedule" in text
+    assert _status(meta) == {2: "unreadable"} and meta["extracted_pages"] == []
+
+
 def test_blank_page_is_covered_and_never_ocred(tmp_path, ocr_calls):
     pdf = _build(tmp_path / "blank.pdf", [_text(_PROSE), _blank, _text(_PROSE)])
     _, meta = pdf_utils.extract_text_from_pdf(pdf, return_meta=True)

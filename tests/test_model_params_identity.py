@@ -44,7 +44,7 @@ def test_no_params_goldens(tmp_path, monkeypatch):
     route = {"model": "gpt-6.2-sol", "provider": "openai", "base_url": "https://proxy.invalid/v1"}
     assert identities(tmp_path, monkeypatch, models) == {
         "extraction": "f622706bc95817c5ab105c1aed90ff7c8b5c6f5bb010de00dfbe3f11693ac6c3",
-        "locator": "071eb849aa5c06e94a69b1ca666cecbb3d77fdd4f54d46269514e27ed3ad8815",
+        "locator": "8d429765df8cacb670f7a4053cc2c55c5bd0fb3507fd302750f0a45abc2449eb",
         "review": "a37df63df6b00453e86e3cf0746ecd9cfdce4689571d0cd5729d3093b68e6a9f",
         "breaker": (
             '{"base_url": "https://proxy.invalid/v1", "model": "gpt-6.2-sol", "provider": "openai"}'

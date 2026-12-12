@@ -13,7 +13,7 @@ from jsonschema import ValidationError
 from psweep import pipeline
 from psweep.extraction import document_extractor, pdf_utils
 from psweep.extraction.document_utils import ocr_page_cache
-from psweep.extraction.page_locator import PageLocator
+from psweep.extraction.page_locator import PageLocator, PageSelection
 from psweep.extraction.record_writer import (
     CONTRACT_VERSION,
     build_extraction_record,
@@ -22,6 +22,7 @@ from psweep.extraction.record_writer import (
 from psweep.extraction.schema_utils import record_validator
 from psweep.pipeline import _execute_extraction, _prepare_extraction
 from psweep.utils.file_io import artifact_sha256
+from psweep.utils.page_range import format_page_ranges
 from psweep.utils.schema_metadata import SchemaMetadata
 
 pymupdf = pytest.importorskip("pymupdf")
@@ -380,7 +381,7 @@ def test_page_representation_version_invalidates_pdfs_only(run, monkeypatch):
     monkeypatch.setattr(pdf_utils, "_ocr_page", lambda page: "OCR text")
     assert _execute_extraction(_prepare_extraction(inputs)).successful == 2
     provider.reset_mock()
-    monkeypatch.setattr(pdf_utils, "PAGE_REPRESENTATION_VERSION", "pdf-pages-v2")
+    monkeypatch.setattr(pdf_utils, "PAGE_REPRESENTATION_VERSION", "test-changed-version")
     assert _execute_extraction(_prepare_extraction(inputs)).successful == 2
     assert provider.call_count == 1
 
@@ -443,3 +444,40 @@ def test_text_mode_record_does_not_claim_visual_grounding(run, monkeypatch):
     assert record["input"]["visual_pages"] == []
     assert "image_only_pages" not in record["processing_metrics"]["coverage"]
     assert not provider.call_args.kwargs["page_images"]
+
+
+@pytest.mark.parametrize(
+    ("mode", "selected", "manual", "partial", "omitted", "calls"),
+    [
+        ("text", ((1, 2),), False, False, [[2, 2]], 1),  # left out like a cap omission
+        ("auto", ((1, 2),), False, False, None, 1),  # its image was sent: image-only
+        ("text", ((1, 2),), True, True, None, 2),  # manual ranges fail closed
+        ("auto", ((2, 2),), False, True, None, 2),  # no selected page was read
+    ],
+)
+def test_auto_targeted_unreadable_page_does_not_block_reuse(
+    run, monkeypatch, mode, selected, manual, partial, omitted, calls
+):
+    inputs, provider, source = run
+    _build_pdf(source / "scan.pdf", 1)
+    monkeypatch.setattr(pdf_utils, "_ocr_page", lambda _page: "")
+    inputs["input_mode"] = mode
+    if manual:
+        inputs["pages"] = format_page_ranges(selected)
+    else:
+        inputs["page_targeting"] = {
+            "enabled": True,
+            "section_description": "evidence",
+            "model": "gpt-locator",
+        }
+        monkeypatch.setattr(PageLocator, "locate", lambda _self, _source: PageSelection(selected))
+    for _ in range(2):
+        assert _execute_extraction(_prepare_extraction(inputs)).successful == 1
+    record = _record_of(inputs)
+    coverage = record["processing_metrics"]["coverage"]
+    assert coverage["unreadable_pages"] == [2]
+    assert coverage["parser_partial"] is partial
+    assert coverage.get("omitted_page_ranges") == omitted
+    left_out = any("left out unreadable pages 2" in w for w in record["quality"]["warnings"])
+    assert left_out is bool(omitted)
+    assert provider.call_count == calls

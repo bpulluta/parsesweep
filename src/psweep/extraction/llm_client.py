@@ -38,6 +38,7 @@ from psweep.security import (
 from psweep.exceptions import ExtractionError, ResponseOutcomeError
 from psweep.exceptions import AttemptBudgetExceeded
 from .llm_factory import DEFAULT_LLM_TIMEOUT_SECONDS, DEFAULT_MODEL, detect_provider
+from psweep.utils.model_pricing import get_model_pricing
 from psweep.utils.retry import compute_backoff, is_transient_error
 from .request_policy import (
     RequestNotAdmittedError,
@@ -338,7 +339,17 @@ class LLMClient:
 
         A proxy route (``openai/<model>``) is unmapped, so its usage is
         priced as the configured model. Estimates are never substituted.
+        litellm prices some unmapped names (e.g. new reasoning-model names)
+        at 0/0, so a zero for a model the pinned catalog cannot price is
+        unknown, not free.
         """
+        cost = self._litellm_cost(response)
+        if cost == 0 and get_model_pricing(self.raw_model) is None:
+            logger.debug("Zero cost for an unpriced model is unknown (%s)", self.raw_model)
+            return None
+        return cost
+
+    def _litellm_cost(self, response: Any) -> float | None:
         try:
             return completion_cost(completion_response=response)
         except Exception as exc:  # noqa: BLE001 - unpriced: unknown cost
@@ -500,8 +511,9 @@ class LLMClient:
         """
         Extract structured data using LLM.
 
-        ``strict_outcomes`` (primary extraction only) rejects refused and
-        length-terminated answers, and raises empty/non-JSON answers as
+        An answer that is not a JSON object is always rejected. ``strict_outcomes``
+        (primary extraction and the page locator) also rejects refused and
+        length-terminated answers, and raises every rejected answer as a coded
         ``ResponseOutcomeError``; other callers keep accepting what they always
         did. ``follow_up`` messages are appended after the unchanged request.
         ``page_images`` (rendered PDF pages) are sent after the text through the
@@ -635,6 +647,15 @@ class LLMClient:
                         f"(provider={self.provider}, model={self.model}): {e}"
                     )
                     raise rejected(message, "response_not_json") from None
+            if not isinstance(data, dict):
+                (logger.debug if suppress_errors else logger.error)(
+                    "Model returned a JSON %s, not an object", type(data).__name__
+                )
+                message = (
+                    f"Model returned a JSON {type(data).__name__}, not an object "
+                    f"(provider={self.provider}, model={self.model})"
+                )
+                raise rejected(message, "response_not_json")
 
         except ExtractionError as exc:
             exc.usage = measured

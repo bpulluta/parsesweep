@@ -1198,6 +1198,7 @@ def _extract_one_document(
                 parser_scope=parser_scope,
                 targeting_incomplete=doc_path in plan.get("targeting_incomplete", ()),
                 visual_pages=pages,
+                auto_targeted=_plan_targeted(plan, doc_path),
             )
             if anchors:
                 result.off_candidate_items = _keep_roster_items(result.data, array, roster, anchors)
@@ -1288,6 +1289,7 @@ def _target_extraction_inputs(plan: dict):
                 "model": targeting["model"],
                 "models": inputs.get("models"),
                 "llm_config": inputs.get("llm_config"),
+                "context_windows": inputs.get("model_context_windows"),
                 "keywords": targeting.get("keywords"),
                 "trigger_chars": _targeting_trigger(inputs),
             }

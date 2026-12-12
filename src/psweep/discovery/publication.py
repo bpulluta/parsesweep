@@ -1254,7 +1254,8 @@ def effective_discovery_fingerprint(request: object) -> str:
     output locations.
 
     ``targets`` and ``sources`` are inputs checkpointed per item, so
-    adding one does not invalidate completed work.
+    adding one does not invalidate completed work. Context windows only
+    refuse requests before sending, so a completed answer stays valid.
     """
     excluded = {
         "targets",
@@ -1264,6 +1265,7 @@ def effective_discovery_fingerprint(request: object) -> str:
         "dry_run",
         "seeker_cache",
         "seeker_cache_ttl_minutes",
+        "model_context_windows",
     }
     if is_dataclass(request) and not isinstance(request, type):
         values = {

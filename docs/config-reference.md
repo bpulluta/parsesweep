@@ -56,7 +56,7 @@ offline check against the pinned client libraries, not a test of provider availa
 | `domain` | required | Names the run; every output is derived under `outputs/<domain>/`. `--domain KEY` on `discover`, `extract`, `compile`, `validate` and `run` replaces it for that invocation (`--show-effective-config` shows `domain ... (cli)`). `run --domain` forwards it to every stage. Explicit `PATH`/`--output` still win. `curate` and `gc` take the same key as their positional argument. |
 | `schema` | `schema.json` beside the config | Extraction schema path. |
 | `models` | — | Alias → model name or `{model, params}`. Every stage using that alias gets the same profile. See [Request params](#request-params) for allowed and runtime-owned fields. |
-| `model_context_windows` | — | Model name → input window in tokens (positive integer) for models the runtime does not know. See [LLM calls](#llm-calls). |
+| `model_context_windows` | — | Model name → input window in tokens (positive integer) for models the runtime does not know. Applies to every LLM stage except audio transcription. Changing it re-extracts every document (paid) but does not invalidate discovery. See [LLM calls](#llm-calls). |
 | `reasoning_models` | — | Extra reasoning-model markers for aliases **without params**: omit the implicit extraction temperature; JSON mode stays on. |
 | `discovery` | — | [Discovery](#discovery). |
 | `extraction` | — | [Extraction](#extraction). |
@@ -655,7 +655,14 @@ full and adds the parts they refer to elsewhere in the document, such as
 with the added pages until nothing new is referenced. `max_selected_pages` caps
 the total; the final selected pages are still read, so what they refer to is
 reported as omitted. Relevant pages it leaves out are logged as a warning and
-recorded in the record's `coverage.omitted_page_ranges`. The extracted text
+recorded in the record's `coverage.omitted_page_ranges`. A selected page that
+turns out `unreadable` (see **PDF page representation** under
+[Runs, reuse and exit codes](#runs-reuse-and-exit-codes)) is treated the same way once another
+selected page was read: the record warns `Page targeting left out unreadable
+pages N`, lists the page in `omitted_page_ranges` (or, when `input_mode` sent
+its image, in `image_only_pages` only) and is not `parser_partial`, so it is
+reused. Manual ranges keep such a record `parser_partial`, as does a selection
+with no readable page. The extracted text
 marks each skipped stretch with `[Omitted pages: 28-67]`. Pages naming the
 target in a repeated header or footer count once toward the mandatory identity
 pages (the earliest occurrence is kept); pages naming it in the body all stay.
@@ -663,13 +670,25 @@ A malformed page-range answer is rejected whole, not partly used.
 If the candidate index itself is too large for the locator's route, it is split
 in halves and the answers are combined, so every candidate is still shown; more
 than 8 index requests for one document, or one candidate that cannot be sent
-alone, holds the document.
+alone, holds the document. Ranges overlapping a document edge are clipped;
+malformed bounds and ranges wholly outside the document are rejected whole.
+An explicit `{"ranges": []}` means no section or further reference was found;
+a missing response is not treated as an empty result.
 
 Selections are cached in `.pages/` beside the document. If a reference pass
 fails, the pages found so far are extracted with
 `coverage.targeting_incomplete` and a warning in the record; such a record
 is never reused, and the document is
 located again on the next run.
+An empty or non-JSON-object answer is asked again once with the same feedback
+primary extraction uses (see "Response outcomes and one schema-feedback
+generation" below); only a second such answer fails the pass.
+The bounded failure reason names an empty, non-JSON-object, truncated or
+refused answer, missing or malformed ranges, malformed bounds, an
+out-of-document range, a failed request or a request that was not admitted. A
+truncated or refused answer is rejected even when it parses, so it never counts
+as "no section" or "no further references". The reason does not include source
+text, model output or exception details.
 With `save_discovered`, `extracted/discovered_page_ranges.csv` (the `pages.csv`
 columns, one row per range) lists the pages behind every current record, reused
 records included. Non-PDF selections are saved under `extracted/.sections/` as
@@ -732,13 +751,17 @@ capabilities (`audio`, `modalities`, `prediction`, `logprobs`, `top_logprobs`,
 #### Request admission
 
 Every request is measured as sent (messages, response schema, images) before a
-physical attempt, and nothing is sent or metered when it is refused. All callers
-are checked against `model_context_windows`. Extraction and locator requests are
-also checked against the pinned catalog and capped at the route's output limit
-(see [Units](#units-limits-and-unknowns)); discovery, reconciliation and audio
-transcription keep their own handling. A refusal is a failed document with
-`request_not_admitted` or `context_window_exceeded` and the prior record is
-left untouched. There is no fallback to another model.
+physical attempt, and nothing is sent or metered when it is refused. Text
+requests from every LLM stage (extraction, page and section location, discovery
+document review, reconciliation and the validation judge) are checked against
+`model_context_windows`; audio transcription is not. Extraction and locator
+requests are also checked against the pinned catalog and capped at the route's
+output limit (see [Units](#units-limits-and-unknowns)). A refused extraction is
+a failed document with `request_not_admitted` or `context_window_exceeded` and
+the prior record is left untouched. The other stages keep their own handling: a
+refused review is a retryable `context_window_exceeded` review failure, a
+refused reconciliation leaves its target unresolved, and a refused judge call
+leaves its items for retry. There is no fallback to another model.
 
 #### Schema contract: provider strict mode versus local validation
 
@@ -765,7 +788,8 @@ regenerated**, because a second paid call cannot repair them:
 | `response_truncated` | The provider stopped at its output length limit; even schema-valid JSON is incomplete. |
 | `response_refused` | The provider refused (a `refusal` field or `content_filter` termination). |
 
-An empty answer (`response_empty`), a non-JSON answer (`response_not_json`) or a
+An empty answer (`response_empty`), a non-JSON answer or a JSON value that is
+not an object (`response_not_json`) or a
 JSON answer the schema rejects (`schema_validation_failed`) earns **at most one**
 feedback generation. It resends the original request unchanged (same schema,
 response format, selected evidence and output cap) plus the rejected answer and
@@ -780,8 +804,12 @@ retry count above, not a new setting) shared by the original generation,
 the feedback generation, transport retries and the temperature fallback. A
 feedback generation runs only if an attempt remains; the failed answer's cost
 stays in the failure's usage. Roster candidate windows are separate extraction
-requests and each has its own allowance. Locator, discovery, reconciliation and
-audio-transcription requests keep their own existing semantics.
+requests and each has its own allowance. A page-locator request whose answer is
+empty or not a JSON object gets the same single feedback generation (at most one
+extra request per locator request, outside this allowance); truncated or refused
+locator answers and failed requests are not asked again. Discovery,
+reconciliation and audio-transcription requests keep their own existing
+semantics.
 
 The prompt states that conversions or normalization happen only when a schema
 field description explicitly requires them, that unsupported conversions yield
@@ -800,10 +828,12 @@ Only the pages in scope are rendered; nothing is cropped or dropped to fit.
   A document with no readable text at all proceeds on images instead of
   failing, once its scope is set (see [Page selection](#page-selection)).
 - **Re-run cost.** A record with unreadable pages is `parser_partial` and is
-  never reused, even when images covered those pages. A domain that sets `auto`
-  or `vision` therefore pays again, including image input, on every re-run of
-  a document with unreadable pages. There is no switch to accept such a record
-  as final.
+  never reused, even when images covered those pages, unless automatic page
+  targeting selected them alongside a readable page (see
+  [Page selection](#page-selection)). A domain that sets `auto` or `vision`
+  therefore pays again, including image input, on every re-run of a whole
+  document or manual range with unreadable pages. There is no switch to accept
+  such a record as final.
 - `vision` attaches every non-blank selected page, alongside its text. Use page
   targeting or ranges; an unscoped long PDF is held by a known context window.
 - The route must be known to accept images (LiteLLM's pinned catalog,
@@ -1211,7 +1241,8 @@ was partial. Exit codes do not depend on `-q`/`-v`.
 Before anything runs, the `run` plan lists the paid stages: the upper bound on
 SerpApi queries (before the cache) with its ceiling, the review, extraction,
 page-targeting and reconciliation models, and any model without a catalog price
-(`Price unknown`: its spend is not metered in dollars). `--yes` and `-q` skip
+(`Price unknown`: its spend is not metered in dollars, and its calls count as
+unknown cost even when LiteLLM reports $0). `--yes` and `-q` skip
 the prompt. After a partial discovery, `run` warns before extraction starts
 (extraction uses the current curated set, which keeps earlier documents for
 incomplete targets) and then continues; re-run `psweep discover` first to
@@ -1225,7 +1256,9 @@ that target; changing a target's `urls` or rendered queries re-runs it.
 - A **complete** item makes no requests on the next run. Fully reused runs write
   an audit snapshot, not another `documents/` or `curated/` copy.
 - Extraction/page-locator model changes do not invalidate discovery. Only the
-  resolved model used by configured `document_review` affects its fingerprint.
+  resolved model used by configured `document_review` affects its fingerprint;
+  `model_context_windows` does not, because a review it refuses is never sent
+  and stays a retryable failure.
 - When acquisition settings or a target's inputs change, discovery re-evaluates
   that work but reuses matching URL/owner downloads from verified local bytes;
   it fetches only new, missing or changed documents. Classification and review
@@ -1300,7 +1333,12 @@ counts as covered); decorative images such as logos do not change that. A
 raster page that OCR cannot read (or when OCR is unavailable) is `unreadable`.
 Only `native`, `ocr` and `blank` pages count as `extracted_pages`, so an
 unreadable selected page makes the record's coverage `parser_partial` with a
-warning instead of being certified as extracted. The per-page status is in the
+warning instead of being certified as extracted, except under automatic page
+targeting with another page read (see [Page selection](#page-selection)).
+Selecting only unreadable
+pages retains that warning even if they have readable captions. The text-only
+fallback runs when the primary parser could not inspect any pages, not when
+it inspected them and found missing evidence. The per-page status is in the
 extraction metadata under `pages` and keeps the original page numbers; the
 page locator's index OCRs raster pages too, so scans can be targeted.
 `ocr_corrections` apply only to OCR pages, each time the text is read.

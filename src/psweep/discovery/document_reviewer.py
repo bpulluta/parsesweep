@@ -30,6 +30,7 @@ from threading import Lock
 from typing import Any
 
 from psweep.exceptions import ExtractionError
+from psweep.extraction.request_policy import RequestNotAdmittedError
 from psweep.extraction.transcription import TranscriptionError, is_audio
 from psweep.security import provider_error_category
 from psweep.utils.file_io import atomic_json
@@ -316,6 +317,7 @@ class DocumentReviewer:
         model: str | None = None,
         models: dict[str, Any] | None = None,
         default_model: str | None = None,
+        context_windows: dict[str, int] | None = None,
         keep_top: int = DEFAULT_REVIEW_KEEP_TOP,
         max_chars: int = DEFAULT_REVIEW_MAX_CHARS,
         review_keywords: list[str] | None = None,
@@ -352,6 +354,7 @@ class DocumentReviewer:
         self._model = model
         self._models = models
         self._default_model = default_model
+        self._context_windows = context_windows
         self._keep_top = max(1, int(keep_top))
         if type(max_chars) is not int or max_chars <= 0:
             message = "max_chars must be a positive integer"
@@ -371,6 +374,7 @@ class DocumentReviewer:
                     self._model,
                     models=self._models,
                     default_model=self._default_model,
+                    context_windows=self._context_windows,
                 )
             return self._client
 
@@ -383,6 +387,7 @@ class DocumentReviewer:
                     self._escalate_model,
                     models=self._models,
                     default_model=self._default_model,
+                    context_windows=self._context_windows,
                 )
             return self._escalation_client
 
@@ -961,7 +966,10 @@ class DocumentReviewer:
             message = (
                 f"LLM grade call failed: {provider_error_category(exc)} ({type(exc).__name__})"
             )
-            raise ReviewError(message, usage_unknown=getattr(exc, "usage", None) is None) from exc
+            unsent = isinstance(exc, RequestNotAdmittedError)
+            raise ReviewError(
+                message, usage_unknown=not unsent and getattr(exc, "usage", None) is None
+            ) from exc
         return result.get("data") if isinstance(result, dict) else None
 
     def _repair_grounding(
