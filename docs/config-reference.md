@@ -1045,6 +1045,14 @@ Headers are the schema field's `title` (or its name); unknown headers fail.
 Row shape (`$metadata.compilation.flattening`) and deduplication keys belong in
 the schema — see [Schema Authoring](schemas/best-practices.md).
 
+**Rows mode.** Without a roster, compile emits one row per extracted item.
+Provenance columns follow the schema fields: `Run Id`, `Artifact Id`,
+`Source URL` (the document's discovered URL from its extraction record, blank
+for manual documents) and, when extraction recorded errors, `Error Count`,
+`Error Categories` and `Error Messages`. `column_order` and `exclude_fields`
+accept these headers. Deduplication does not compare them, so a row kept from a
+duplicate group carries one document's `Source URL`.
+
 **Roster mode.** When `discovery` declares `targets` and `partition_by`,
 compile emits one row per target in roster order. Agreeing values win; conflicts
 prefer target-scoped sources, then the value backed by most sources; missing

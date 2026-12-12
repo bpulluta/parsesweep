@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added (`Source URL` column in rows-mode tables)
+- Rows-mode compiled tables gain a `Source URL` provenance column: the
+  document's discovered URL, read from the extraction record's
+  `document.source_url` (blank for manual documents). Like `Run Id`, it can be
+  named in `output.column_order` and `exclude_fields`, duplicate-conflict
+  detection ignores it, and it is not a scorable validation field. Roster mode
+  is unchanged; it already cites URLs in `sources` and `evidence`.
+- Cache impact: rows-mode compile fingerprints now include the provenance
+  column set, so existing rows-mode tables recompile once, without LLM calls.
+  Extraction, review and validation-judge caches are unaffected.
+
 ### Fixed (public documentation and reproducible examples)
 - Identify bundled example inputs and generated outputs explicitly; remove
   fixed call-count, cost and live-result promises. Replace private-route model

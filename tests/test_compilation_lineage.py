@@ -98,6 +98,44 @@ def test_compilation_includes_run_id_from_extraction_record_payload(tmp_path) ->
     assert df.iloc[0]["Artifact Id"] == "artifact://runtime/abc123"
 
 
+def test_rows_carry_the_recorded_source_url_per_document(tmp_path) -> None:
+    schema_path = tmp_path / "schema.json"
+    _write_schema(schema_path)
+    extracted_dir = tmp_path / "processed/tariffs"
+    for name, url in (("found", "https://utility.example/tariff.pdf"), ("manual", None)):
+        _write_json(
+            extracted_dir / f"{name}.json",
+            {
+                "document": {"source_path": f"documents/{name}.pdf", "source_url": url},
+                "payload": {
+                    "metadata": {"id": name, "jurisdiction": "Example City"},
+                    "items": [{"name": f"Charge {name}", "value": 10}],
+                },
+            },
+        )
+    metadata = SchemaMetadata(
+        schema_path,
+        metadata_overrides={"compilation": {"output": {"column_order": ["Source URL"]}}},
+    )
+    compiler = DataCompiler(schema_metadata=metadata, verbose=False, debug=False)
+    df, _ = compiler.compile_from_directory(extracted_dir)
+    out = compiler._prepare_output_dataframe(df)
+
+    assert out.columns[0] == "Source URL"
+    urls = dict(zip(out["id"], out["Source URL"], strict=True))
+    assert urls["found"] == "https://utility.example/tariff.pdf"
+    assert pd.isna(urls["manual"])
+
+    preview = Deduplicator(schema_metadata=metadata).preview_deduplication(
+        pd.DataFrame(
+            {"Name": "Charge A", "Value": 10, "Source URL": url}
+            for url in ("https://a.example/1.pdf", "https://b.example/2.pdf")
+        )
+    )
+    assert preview["duplicates_removed"] == 1
+    assert preview["suspicious_groups_count"] == 0
+
+
 def test_compilation_includes_run_id_from_validation_extraction_record(tmp_path) -> None:
     schema_path = tmp_path / "schema.json"
     _write_schema(schema_path)

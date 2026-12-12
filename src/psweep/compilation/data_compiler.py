@@ -17,6 +17,7 @@ from .deduplicator import (
     COL_ERROR_COUNT,
     COL_ERROR_MESSAGES,
     COL_RUN_ID,
+    COL_SOURCE_URL,
     PROVENANCE_COLUMNS,
     Deduplicator,
 )
@@ -101,7 +102,7 @@ class DataCompiler:
         return "rows" if self.roster is None else "roster"
 
     def fingerprint(self, json_dir: Path, *, inputs: CompileInputs | None = None) -> str:
-        """Build fingerprint: schema, compile overlay, roster, admitted record bytes."""
+        """Build fingerprint: schema, compile overlay, roster or rows provenance, record bytes."""
         json_dir = Path(json_dir)
         inputs = inputs or select_compile_inputs(json_dir)
         compilation = dict(self.schema_metadata.metadata.get("compilation") or {})
@@ -142,6 +143,8 @@ class DataCompiler:
                 [path.relative_to(json_dir).as_posix(), digest] for path, digest in inputs.records
             ],
         }
+        if self.roster is None:
+            identity["provenance_columns"] = sorted(PROVENANCE_COLUMNS)
         return hashlib.sha256(
             json.dumps(identity, sort_keys=True, default=str).encode()
         ).hexdigest()
@@ -285,6 +288,9 @@ class DataCompiler:
             context[COL_RUN_ID] = lineage["run_id"]
         if lineage.get("artifact_id"):
             context[COL_ARTIFACT_ID] = lineage["artifact_id"]
+        document = record.get("document") if isinstance(record.get("document"), dict) else {}
+        if document.get("source_url"):
+            context[COL_SOURCE_URL] = document["source_url"]
         quality = record.get("quality") if isinstance(record.get("quality"), dict) else {}
         errors = [e for e in quality.get("errors") or [] if isinstance(e, dict)]
         if errors:

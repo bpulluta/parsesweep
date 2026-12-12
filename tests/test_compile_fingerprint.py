@@ -107,6 +107,18 @@ def test_fingerprint_tracks_records(setup):
     assert fingerprint() == base
 
 
+def test_rows_fingerprint_tracks_provenance_columns(setup, monkeypatch):
+    from psweep.compilation import data_compiler
+
+    _, _, fingerprint = setup
+    rows, roster = fingerprint(roster=False), fingerprint()
+    monkeypatch.setattr(
+        data_compiler, "PROVENANCE_COLUMNS", data_compiler.PROVENANCE_COLUMNS | {"New Column"}
+    )
+    assert fingerprint(roster=False) != rows
+    assert fingerprint() == roster
+
+
 def test_fingerprint_tracks_compile_contract(setup):
     tmp_path, _, fingerprint = setup
     base = fingerprint()

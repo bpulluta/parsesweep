@@ -309,7 +309,7 @@ are exactly `value` and `quote`:
   record counts the rejection in `quality.unverified_quotes`.
 - In roster mode the cell holds the value and `evidence` keeps its quote and
   source URL; in rows mode the field becomes `<field>_value` and
-  `<field>_quote` columns.
+  `<field>_quote` columns, and the row's `Source URL` column holds the URL.
 - The validation judge checks disputed values against their quotes.
 
 `config/example/schema.json` has one evidence field next to plain fields.
