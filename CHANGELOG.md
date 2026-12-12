@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed (run --target-limit pilots share extraction with full runs)
+- `run --target-limit/-n N` extracts the first N targets' documents and shared
+  sources from the consolidated curated set instead of the per-run
+  `discovered/latest/curated` snapshot. Pilot records carry full-run
+  fingerprints, so a later full run reuses them and `validate` no longer
+  reports them as stale. Curated files without discovery provenance wait for a
+  full run.
+- `extract --target-limit N` applies the same scope on its own.
+- `run -n` skips validation, which grades every target; the Run Plan says so.
+  Run `psweep validate` afterwards.
+- `--target-limit` fails config validation without `discovery.targets` (it was
+  silently ignored for `sources`), with `--fresh` (which resets every target,
+  not only the first N), and on `run --skip-discover --skip-extract`.
+- `run` reports `Documents found` from the consolidated curated set.
+- Cache impact: none for domains never piloted. Records extracted by an earlier
+  `run -n` were fingerprinted against the snapshot path and re-extract once
+  (paid). No review, search or `INSPECTOR_VERSION` change.
+
 ### Added (per-alias LLM request params)
 - `models.<alias>` accepts either a model name or `{model, params}`. A non-empty
   profile is type-checked against the pinned SDK at load and checked against the

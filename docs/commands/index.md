@@ -11,9 +11,9 @@ Options shared across commands:
   validator uses.
 - `--validate-config` — check the config offline and exit.
 - `-n` — on `run` and `discover` (`--target-limit`), only the first N targets
-  (pilot runs);
-  `run` then extracts only those targets' documents. On `extract` (`--limit`),
-  only the first N pending files.
+  (pilot runs; see [Inputs](../config-reference.md#inputs)). On `extract`,
+  `-n` (`--limit`) is the first N pending files and `--target-limit` is the
+  pilot scope.
 - `--fresh` — ignore reusable earlier work for that stage; on `run`, for every
   stage.
 - `--quiet`, `--verbose`, `--debug` — minimal, detailed or diagnostic output;
