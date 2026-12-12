@@ -21,7 +21,7 @@ from psweep.discovery.constants import DEFAULT_REVIEW_KEEP_TOP
 from psweep.discovery.engine import DiscoveryEngine, DiscoveryRequest
 from psweep.discovery.garbage_collector import GarbageCollector
 from psweep.discovery.request_inputs import discovery_request_fields
-from psweep.discovery.targets import iter_targets
+from psweep.discovery.targets import TARGET_LIMIT_WITH_FRESH, iter_targets
 from psweep.exceptions import PipelineError
 from psweep.outcomes import EXIT_PARTIAL
 from psweep.pipeline import (
@@ -217,7 +217,7 @@ def run(
 
     Usage:
         psweep run --config config/my_domain/run.yaml
-        psweep run --config config/my_domain/run.yaml --target-limit 3 --fresh --yes
+        psweep run --config config/my_domain/run.yaml --target-limit 3 --yes
 
     Adding new targets:
         1. Add rows to the targets file named by discovery.targets
@@ -255,11 +255,16 @@ def run(
     if not skip_extract:
         preflight_commands.append("extract")
     preflight_commands.append("compile")
-    validation = cfg.get("validation") if not skip_extract else None
+    validation = cfg.get("validation") if not skip_extract and target_limit is None else None
     if validation:
         preflight_commands.append("validate")
 
     try:
+        if target_limit is not None:
+            if fresh:
+                raise RuntimeConfigError(TARGET_LIMIT_WITH_FRESH)
+            if not {"discover", "extract"} & set(preflight_commands):
+                raise RuntimeConfigError("--target-limit needs a discover or extract stage")
         discover_fields: dict[str, object] | None = None
         configured_targets = 0
         if discovery_enabled and not skip_discover:
@@ -278,7 +283,7 @@ def run(
         for command_name in preflight_commands:
             stage_inputs = resolve_command_config(
                 command=command_name,
-                cli_values={},
+                cli_values={"target_limit": target_limit} if command_name == "extract" else {},
                 config_data=cfg,
             )
             if command_name == "compile":
@@ -330,7 +335,11 @@ def run(
     if not discovery_enabled:
         plan_rows["Targets"] = "n/a (discovery not configured)"
     elif discover_fields is None:
-        plan_rows["Targets"] = "n/a (--skip-discover)"
+        plan_rows["Targets"] = (
+            f"first {target_limit} (existing curation; --skip-discover)"
+            if target_limit is not None
+            else "n/a (--skip-discover)"
+        )
     else:
         planned = len(discover_fields["targets"] or [])
         plan_rows["Targets"] = (
@@ -361,6 +370,8 @@ def run(
                 ),
             ]
         )
+    elif target_limit is not None and cfg.get("validation") and not skip_extract:
+        plan_rows["Validate"] = "skipped for --target-limit (it grades every target)"
     plan_rows["Stages"] = " → ".join(preflight_commands)
     plan_rows.update(_paid_call_rows(routes, discovery))
 
@@ -386,11 +397,6 @@ def run(
         discovery_enabled=discovery_enabled,
         fresh=fresh,
         target_limit=target_limit,
-        extract_input_path=(
-            workspace.latest / "curated"
-            if (not skip_discover and discovery_enabled and target_limit is not None)
-            else None
-        ),
         extra_flags=flags,
         domain=domain,
     )
@@ -429,15 +435,7 @@ def run(
         ),
         "Stages": " → ".join(preflight_commands),
     }
-    # Report run-scoped discovery output when this invocation executed discovery.
-    # Fallback to consolidated curated only when latest is unavailable.
-    latest_curated_dir = workspace.latest / "curated"
-    final_curated_dir = (
-        latest_curated_dir
-        if (not skip_discover and discovery_enabled and latest_curated_dir.exists())
-        else workspace.curated
-    )
-    doc_count = count_curated_documents(final_curated_dir)
+    doc_count = count_curated_documents(workspace.curated)
     if doc_count:
         summary_rows["Documents found"] = str(doc_count)
     final_extracted = count_extracted_documents(workspace.extracted)

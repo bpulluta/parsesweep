@@ -260,7 +260,6 @@ def test_build_run_stage_commands_preserves_flags(tmp_path: Path) -> None:
         skip_discover=False,
         skip_extract=False,
         fresh=True,
-        target_limit=3,
         extra_flags=("-q",),
     )
 
@@ -275,8 +274,6 @@ def test_build_run_stage_commands_preserves_flags(tmp_path: Path) -> None:
                 "--config",
                 str(config_path),
                 "-q",
-                "--target-limit",
-                "3",
                 "--fresh",
             ],
         ),
@@ -309,25 +306,21 @@ def test_build_run_stage_commands_preserves_flags(tmp_path: Path) -> None:
     ]
 
 
-def test_build_run_stage_commands_applies_target_limit_only_to_discover(
-    tmp_path: Path,
+@pytest.mark.parametrize("skip_discover", [False, True])
+def test_build_run_stage_commands_scopes_target_limit_pilot(
+    tmp_path: Path, schema_path: Path, skip_discover: bool
 ) -> None:
-    config_path = tmp_path / "example.yaml"
-    config_path.write_text(
-        "domain: example\ndiscovery:\n  targets:\n    - label: demo\n      query: test\n",
-        encoding="utf-8",
+    config_path, _ = _run_config(tmp_path, schema_path, validation=True)
+    pilot = dict(
+        build_run_stage_commands(
+            config_path, base_cmd=["psweep"], skip_discover=skip_discover, target_limit=2
+        )
     )
-
-    stage_cmds = build_run_stage_commands(
-        config_path,
-        base_cmd=["pixi", "run", "psweep"],
-        target_limit=2,
-    )
-    cmd_map = dict(stage_cmds)
-    assert "--target-limit" in cmd_map["discover"]
-    assert cmd_map["discover"][cmd_map["discover"].index("--target-limit") + 1] == "2"
-    assert "--target-limit" not in cmd_map["extract"]
-    assert "--target-limit" not in cmd_map["compile"]
+    assert list(pilot) == [*([] if skip_discover else ["discover"]), "extract", "compile"]
+    for stage in set(pilot) - {"compile"}:
+        assert pilot[stage][-2:] == ["--target-limit", "2"]
+    assert pilot["extract"][:3] == ["psweep", "extract", "--config"]
+    assert "--target-limit" not in pilot["compile"]
 
 
 def test_build_run_stage_commands_uses_config_extract_input_without_target_limit(
@@ -345,31 +338,6 @@ def test_build_run_stage_commands_uses_config_extract_input_without_target_limit
     )
     extract_cmd = dict(stage_cmds)["extract"]
     assert extract_cmd[:5] == ["pixi", "run", "psweep", "extract", "--config"]
-
-
-def test_build_run_stage_commands_wires_extract_input_path_when_provided(
-    tmp_path: Path,
-) -> None:
-    config_path = tmp_path / "example.yaml"
-    config_path.write_text(
-        "domain: example\ndiscovery:\n  targets:\n    - label: demo\n      query: test\n",
-        encoding="utf-8",
-    )
-
-    stage_cmds = build_run_stage_commands(
-        config_path,
-        base_cmd=["pixi", "run", "psweep"],
-        extract_input_path="outputs/example/discovered/latest/curated",
-    )
-    extract_cmd = dict(stage_cmds)["extract"]
-    assert extract_cmd[:6] == [
-        "pixi",
-        "run",
-        "psweep",
-        "extract",
-        "outputs/example/discovered/latest/curated",
-        "--config",
-    ]
 
 
 def test_build_run_stage_commands_without_discovery(tmp_path: Path) -> None:

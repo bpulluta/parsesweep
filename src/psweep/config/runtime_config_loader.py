@@ -10,7 +10,12 @@ from typing import Any
 
 import yaml
 
-from psweep.discovery.targets import TargetSpecError, subject_phrase_index
+from psweep.discovery.targets import (
+    TARGET_LIMIT_WITH_FRESH,
+    TargetSpecError,
+    limited_target_ids,
+    subject_phrase_index,
+)
 from psweep.extraction.llm_factory import DEFAULT_LLM_TIMEOUT_SECONDS, DEFAULT_MAX_CONCURRENT
 from psweep.workspace import (
     Workspace,
@@ -1212,6 +1217,15 @@ def resolve_command_config(
     ):
         try:
             subject_phrase_index(merged.get("targets"), fields, merged.get("partition_by"))
+        except TargetSpecError as exc:
+            raise RuntimeConfigError(str(exc)) from exc
+    if section_name in {"discovery", "extraction"} and merged.get("target_limit") is not None:
+        if merged.get("fresh"):
+            raise RuntimeConfigError(TARGET_LIMIT_WITH_FRESH)
+        try:
+            limited_target_ids(
+                merged.get("targets"), merged["target_limit"], merged.get("partition_by")
+            )
         except TargetSpecError as exc:
             raise RuntimeConfigError(str(exc)) from exc
 
