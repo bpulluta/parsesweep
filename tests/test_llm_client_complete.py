@@ -101,11 +101,13 @@ def test_profile_is_strict_and_does_not_mutate_litellm(monkeypatch):
     client = LLMClient(model="gpt-4o-mini", params=params)
     params["temperature"] = 0.7
     assert litellm.drop_params is False
-    with patch.object(
-        client, "_complete", side_effect=ValueError("unsupported temperature")
-    ) as send:
-        with pytest.raises(ExtractionError):
-            client.complete(MESSAGES, model="wrong")
+    with (
+        patch.object(
+            client, "_complete", side_effect=ValueError("unsupported temperature")
+        ) as send,
+        pytest.raises(ExtractionError),
+    ):
+        client.complete(MESSAGES, model="wrong")
     send.assert_called_once()
     request = send.call_args.args[0]
     assert request["model"] == "gpt-4o-mini"

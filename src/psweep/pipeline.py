@@ -70,6 +70,7 @@ from psweep.extraction.llm_factory import (
     DEFAULT_MAX_CONCURRENT,
     DEFAULT_MAX_CONTEXT,
     resolve_llm_kwargs,
+    request_identity,
 )
 from psweep.extraction.prepared_document import (
     CONSUMPTION_VERSION,
@@ -562,18 +563,11 @@ def _extraction_fingerprints(
             ),
             "roster_fields": roster.fields if roster else None,
             "target_identity_fields": inputs.get("partition_by"),
-            "locator": {
-                key: (locator or {}).get(key)
-                for key in (
-                    "model",
-                    "provider",
-                    "base_url",
-                    "azure_endpoint",
-                    "azure_api_version",
-                )
-            },
+            "locator": request_identity(locator or {}),
         }
     )
+    if "params" in llm:
+        policy["params"] = llm["params"]
     if (mode := _input_mode(inputs)) != "text":  # text-only records keep their fingerprints
         policy["input_mode"] = {"mode": mode, "render_dpi": RENDER_DPI}
     fingerprints = {}
@@ -712,23 +706,16 @@ def _extraction_locator_config(inputs: dict, llm: dict) -> dict | None:
         raise ValueError(message)
     if not targeting.get("model"):
         message = (
-            "pages.auto_locate.model is required when auto_locate is enabled: selection "
-            "must use an explicit model other than the extraction model"
+            "pages.auto_locate.model is required when auto_locate is enabled; "
+            "it is never inherited from extraction.model"
         )
         raise ValueError(message)
-    locator = resolve_llm_kwargs(
+    return resolve_llm_kwargs(
         targeting["model"],
         models=inputs.get("models"),
         default_model=llm["model"],
         llm_config=inputs.get("llm_config"),
     )
-    if (locator["provider"], locator["model"]) == (llm["provider"], llm["model"]):
-        message = (
-            "pages.auto_locate.model resolves to the extraction model; "
-            "choose a separate, independently resolved model for selection"
-        )
-        raise ValueError(message)
-    return locator
 
 
 def _subject_phrase_map(inputs: dict) -> dict[str, tuple[str, ...]] | None:
@@ -858,6 +845,7 @@ def _prepare_extraction(
         "reused": reused,
         "reuse_proofs": reuse_proofs,
         "llm": llm,
+        "locator": locator,
         "transcriber": transcriber,
         "ranges": ranges,
         "context": context,
@@ -1287,10 +1275,10 @@ def _target_extraction_inputs(plan: dict):
             worker.locators = {}
         if locator_type not in worker.locators:
             options = {
-                "model": targeting.get("model"),
+                "model": targeting["model"],
                 "models": inputs.get("models"),
                 "default_model": llm["model"],
-                "llm_config": (inputs.get("llm_config") if targeting.get("model") else llm),
+                "llm_config": inputs.get("llm_config"),
                 "keywords": targeting.get("keywords"),
                 "trigger_chars": _targeting_trigger(inputs),
             }
@@ -1439,6 +1427,15 @@ def _complete_extraction(plan, results, extractor, locator_clients, run_id, star
             "models": sorted(spent),
         },
     )
+    if "params" in llm:
+        manifest["lineage"]["params"] = llm["params"]
+    if (locator := plan.get("locator")) and "params" in locator:
+        manifest["lineage"]["locator"] = {"model": locator["model"], "params": locator["params"]}
+    if (transcriber := plan.get("transcriber")) and transcriber.params:
+        manifest["lineage"]["transcription"] = {
+            "model": transcriber.model,
+            "params": transcriber.params,
+        }
     manifest["status"]["result"] = status
     manifest["status"]["items"] = sum(result.get("items", 0) for result in successes)
     manifest["status"]["zero_item_records"] = sum(not result.get("items") for result in successes)

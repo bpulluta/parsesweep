@@ -58,6 +58,9 @@ def _preflight(config_path: Path, domain: str | None = None) -> dict:
         "validation"
     ]
     validate_protected_paths({"references": settings["references"]})
+    judge_model = (
+        judge_identity(settings["judge"], models=cfg.get("models")) if settings["judge"] else None
+    )
     extract = resolve_command_config(command="extract", cli_values={}, config_data=cfg)
     plan = _prepare_extraction(extract, config_path=str(config_path))
     failed = failed_documents(plan["output"])
@@ -102,6 +105,7 @@ def _preflight(config_path: Path, domain: str | None = None) -> dict:
         "cfg": cfg,
         "config_path": config_path,
         "settings": settings,
+        "judge_model": judge_model,
         "extract": extract,
         "plan": plan,
         "metadata": metadata,
@@ -118,8 +122,6 @@ def _identity(alias: str | None, models: dict, provider: str | None) -> dict:
     model, provider, endpoint, profile = model_identity(alias, models=models, provider=provider)
     identity = {"model": model, "provider": provider, "endpoint": endpoint}
     if profile is not None:
-        import json
-
         identity["params"] = json.loads(profile)
     return identity
 
@@ -234,7 +236,7 @@ def _run(ctx: dict, config_path: Path, *, fresh: bool, notify: Notify) -> dict:
     sources += ctx["references"]
     judge_fn = judge_model = None
     if settings["judge"]:
-        judge_model = judge_identity(settings["judge"], models=models)
+        judge_model = ctx["judge_model"]
         judge_fn = partial(
             judge_items,
             client=build_llm_client(settings["judge"], models=models),

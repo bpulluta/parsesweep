@@ -3,6 +3,7 @@ import re
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import pytest
 from click.testing import CliRunner
 
 from psweep.cli.main import cli
@@ -100,6 +101,36 @@ extraction:
         ["run", "--config", str(config_path), "--validate-config", "-q"],
     )
     assert result.exit_code == 0
+
+
+@pytest.mark.parametrize("command", ["extract", "run"])
+@pytest.mark.parametrize(
+    "locator,error",
+    [(None, "auto_locate.model is required"), ("primary", None), ("bad", "unsupported params")],
+)
+def test_locator_preflight(tmp_path, monkeypatch, schema_path, command, locator, error):
+    import yaml
+
+    monkeypatch.chdir(tmp_path)
+    targeting = {"section_description": "the rate schedules"}
+    if locator:
+        targeting["model"] = locator
+    config = {
+        "domain": "demo",
+        "schema": str(schema_path),
+        "models": {
+            "primary": {"model": "gpt-6.2-sol", "params": {"reasoning_effort": "max"}},
+            "bad": {"model": "gpt-6.2-sol", "params": {"top_p": 0.9}},
+        },
+        "extraction": {"model": "primary", "pages": {"auto_locate": targeting}},
+    }
+    path = tmp_path / "run.yaml"
+    path.write_text(yaml.safe_dump(config))
+    with patch("psweep.pipeline.subprocess.run") as stage:
+        result = CliRunner().invoke(cli, [command, "--config", str(path), "--validate-config"])
+    stage.assert_not_called()
+    assert result.exit_code == int(bool(error)), result.output
+    assert (error or "validation passed") in " ".join(result.output.replace("│", "").split())
 
 
 def test_run_validate_config_fails_on_unknown_keys(tmp_path, schema_path):

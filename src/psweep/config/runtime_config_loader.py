@@ -1106,10 +1106,11 @@ def resolve_compilation_metadata(resolved: dict[str, Any]):
     try:
         metadata = SchemaMetadata.for_compilation(Path(resolved["schema"]), resolved)
         if (resolved.get("reconciliation") or {}).get("enabled"):
-            from psweep.compilation.reconciliation import policy_contract
+            from psweep.compilation.reconciliation import policy_contract, resolve_model
             from psweep.extraction.roster import load_roster
 
-            policy_contract(metadata, resolved, load_roster(resolved, metadata))
+            policy = policy_contract(metadata, resolved, load_roster(resolved, metadata))
+            resolve_model(policy, resolved)
     except (SchemaError, ConfigurationError, ValueError, TypeError, OSError) as exc:
         raise RuntimeConfigError(f"Compilation contract is invalid: {exc}") from exc
     else:

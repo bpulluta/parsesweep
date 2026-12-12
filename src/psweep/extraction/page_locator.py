@@ -52,7 +52,7 @@ from psweep.utils.page_range import (
 from psweep.exceptions import APIKeyError
 from . import pdf_utils
 from .request_policy import RequestNotAdmittedError
-from .llm_factory import resolve_llm_kwargs
+from .llm_factory import request_identity, resolve_llm_kwargs
 from .provenance import SourceContext, prepend_source_context
 
 logger = logging.getLogger(__name__)
@@ -160,7 +160,7 @@ class _BaseLocator:
         section_description: str,
         *,
         model: str | None = None,
-        models: dict[str, str] | None = None,
+        models: dict[str, Any] | None = None,
         default_model: str | None = None,
         llm_config: dict | None = None,
         trigger_chars: int = DEFAULT_PAGE_TRIGGER_CHARS,
@@ -329,16 +329,7 @@ class _BaseLocator:
             "keywords": self._keywords,
             "trigger_chars": self.trigger_chars,
             "snippet_chars": self._snippet_chars,
-            "model": {
-                k: resolved.get(k)
-                for k in (
-                    "model",
-                    "provider",
-                    "base_url",
-                    "azure_endpoint",
-                    "azure_api_version",
-                )
-            },
+            "model": request_identity(resolved),
         }
         if isinstance(self, PageLocator):
             # The index is built from page text, so OCR and page rules change it.
@@ -389,7 +380,7 @@ class PageLocator(_BaseLocator):
         section_description: str,
         *,
         model: str | None = None,
-        models: dict[str, str] | None = None,
+        models: dict[str, Any] | None = None,
         default_model: str | None = None,
         llm_config: dict | None = None,
         trigger_chars: int = DEFAULT_PAGE_TRIGGER_CHARS,

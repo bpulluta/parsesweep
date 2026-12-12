@@ -1468,18 +1468,59 @@ def test_untargeted_inputs_are_held_not_sliced(reviewed_inputs, kind, limit, hel
         assert "context_truncated" not in record["processing_metrics"]["coverage"]
 
 
-@pytest.mark.parametrize(
-    ("model", "match"),
-    [(None, "auto_locate.model is required"), ("gpt-fixture", "resolves to the extraction model")],
-)
-def test_auto_targeting_requires_an_independent_locator_model(reviewed_inputs, model, match):
+def test_auto_targeting_requires_an_explicit_locator_model(reviewed_inputs):
     inputs, provider = reviewed_inputs
     inputs["page_targeting"] = {"enabled": True, "section_description": "evidence"}
-    if model:
-        inputs["page_targeting"]["model"] = model
-    with pytest.raises(ValueError, match=match):
+    with pytest.raises(ValueError, match=r"auto_locate\.model is required"):
         _prepare_extraction(inputs)
     provider.assert_not_called()
+
+
+def test_auto_targeting_accepts_the_extraction_model_as_locator(reviewed_inputs):
+    inputs, provider = reviewed_inputs
+    inputs["page_targeting"] = {
+        "enabled": True,
+        "section_description": "evidence",
+        "model": "gpt-fixture",
+    }
+    _prepare_extraction(inputs)
+    provider.assert_not_called()
+
+
+def test_profiled_extraction_manifest_records_primary_and_locator(reviewed_inputs):
+    inputs, provider = reviewed_inputs
+    inputs.update(
+        model="primary",
+        models={
+            "primary": {"model": "gpt-6.2-sol", "params": {"reasoning_effort": "high"}},
+            "locator": {"model": "gpt-6.2-sol", "params": {"reasoning_effort": "medium"}},
+        },
+        page_targeting={"enabled": True, "section_description": "evidence", "model": "locator"},
+    )
+    plan = _prepare_extraction(inputs)
+    provider.assert_not_called()
+    result = _execute_extraction(plan)
+    lineage = json.loads(Path(result.manifest_path).read_text(encoding="utf-8"))["lineage"]
+    assert lineage["params"] == {"reasoning_effort": "high"}
+    assert lineage["locator"] == inputs["models"]["locator"]
+
+
+@pytest.mark.parametrize("role", ["model", "transcription_model"])
+def test_profiled_extraction_preflight_before_fresh(reviewed_inputs, role):
+    inputs, provider = reviewed_inputs
+    inputs.update(
+        {
+            role: "bad",
+            "models": {"bad": {"model": "gpt-4o-mini", "params": {"reasoning_effort": "high"}}},
+        }
+    )
+    existing = Path(inputs["output"]) / "kept"
+    existing.parent.mkdir()
+    existing.write_bytes(b"keep")
+    with pytest.raises(ValueError, match="unsupported params"):
+        _prepare_extraction(inputs, fresh=True)
+    provider.assert_not_called()
+    assert existing.read_bytes() == b"keep"
 
 
 def test_manual_page_scope_cannot_bypass_the_budget(reviewed_inputs, monkeypatch):

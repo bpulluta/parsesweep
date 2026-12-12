@@ -455,6 +455,8 @@ def test_build_transcriber_resolves_the_tier():
 
 
 class FakeTranscriber:
+    params = None
+
     def __init__(self, model="m1", text="spoken words"):
         self.model = model
         self.identity = f"transcript:{model}:v1"

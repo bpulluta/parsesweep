@@ -50,7 +50,7 @@ def test_from_config_string_form_builds_tier_definitions():
 )
 def test_from_config_rejects_long_form_models_with_actionable_message(spec):
     """From config rejects long form models with actionable message."""
-    with pytest.raises(ModelRegistryError, match="models.primary"):
+    with pytest.raises(ModelRegistryError, match=r"models\.primary"):
         ModelRegistry.from_config({"models": {"primary": spec}}, OPENAI_CFG)
 
 

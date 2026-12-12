@@ -10,13 +10,36 @@ from openai.types.chat.completion_create_params import CompletionCreateParamsBas
 from pydantic import TypeAdapter, ValidationError
 
 RUNTIME_OWNED = frozenset(
-    # Request contract
-    "model messages response_format max_tokens max_completion_tokens n stream_options tools "
-    "tool_choice functions function_call parallel_tool_calls "
-    # Output shape and external capabilities
-    "audio modalities prediction logprobs top_logprobs web_search_options "
-    # Retention, identity and unclassified semantics
-    "store metadata prompt_cache_retention prompt_cache_options user safety_identifier moderation".split()
+    {
+        # Request contract
+        "model",
+        "messages",
+        "response_format",
+        "max_tokens",
+        "max_completion_tokens",
+        "n",
+        "stream_options",
+        "tools",
+        "tool_choice",
+        "functions",
+        "function_call",
+        "parallel_tool_calls",
+        # Output shape and external capabilities
+        "audio",
+        "modalities",
+        "prediction",
+        "logprobs",
+        "top_logprobs",
+        "web_search_options",
+        # Retention, identity and unclassified semantics
+        "store",
+        "metadata",
+        "prompt_cache_retention",
+        "prompt_cache_options",
+        "user",
+        "safety_identifier",
+        "moderation",
+    }
 )
 
 
@@ -71,7 +94,7 @@ def _check_route(model: str, provider: str, encoded: str) -> None:
         )
     try:
         get_optional_params(model=model, custom_llm_provider=provider, drop_params=False, **params)
-    except Exception:
+    except (litellm.UnsupportedParamsError, ValueError):
         # Provider exceptions can contain request data; report only route and names.
         raise ValueError(
             f"{provider} route {model}: invalid combination of params: {', '.join(sorted(params))}"

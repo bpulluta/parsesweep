@@ -46,9 +46,29 @@ def test_no_params_goldens(tmp_path, monkeypatch):
         "extraction": "f622706bc95817c5ab105c1aed90ff7c8b5c6f5bb010de00dfbe3f11693ac6c3",
         "locator": "071eb849aa5c06e94a69b1ca666cecbb3d77fdd4f54d46269514e27ed3ad8815",
         "review": "a37df63df6b00453e86e3cf0746ecd9cfdce4689571d0cd5729d3093b68e6a9f",
-        "breaker": '{"base_url": "https://proxy.invalid/v1", "model": "gpt-6.2-sol", "provider": "openai"}',
+        "breaker": (
+            '{"base_url": "https://proxy.invalid/v1", "model": "gpt-6.2-sol", "provider": "openai"}'
+        ),
         "reconciliation": {**route, "azure_endpoint": None, "azure_api_version": None},
         "judge": route,
         "transcription": "transcript:gpt-6.2-sol:v1",
         "discovery": "7df43eec2b09e6a5088c3b2c03d6e6450b4b5d1a2e71d64742883c15a5c158d8",
     }
+
+
+def test_profiles_only_invalidate_the_consumers_of_that_alias(tmp_path, monkeypatch):
+    models = dict.fromkeys(("primary", "secondary"), "gpt-6.2-sol")
+    bare = identities(tmp_path, monkeypatch, models)
+    for alias, affected in (
+        (
+            "primary",
+            {"extraction", "review", "reconciliation", "judge", "transcription", "discovery"},
+        ),
+        ("secondary", {"extraction", "locator"}),
+    ):
+        changed = identities(
+            tmp_path,
+            monkeypatch,
+            {**models, alias: {"model": models[alias], "params": {"reasoning_effort": "medium"}}},
+        )
+        assert {k for k in bare if bare[k] != changed[k]} == affected
