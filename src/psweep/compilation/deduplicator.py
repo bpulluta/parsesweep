@@ -19,6 +19,8 @@ logger = logging.getLogger(__name__)
 # with data_compiler, which populates these columns from extraction lineage.
 COL_RUN_ID = "Run Id"
 COL_ARTIFACT_ID = "Artifact Id"
+COL_SOURCE_URL = "Source URL"
+COL_SOURCE_DOCUMENT = "Source Document"
 COL_ERROR_COUNT = "Error Count"
 COL_ERROR_CATEGORIES = "Error Categories"
 COL_ERROR_MESSAGES = "Error Messages"
@@ -28,6 +30,8 @@ PROVENANCE_COLUMNS = frozenset(
     {
         COL_RUN_ID,
         COL_ARTIFACT_ID,
+        COL_SOURCE_URL,
+        COL_SOURCE_DOCUMENT,
         COL_ERROR_COUNT,
         COL_ERROR_CATEGORIES,
         COL_ERROR_MESSAGES,
