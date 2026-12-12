@@ -234,6 +234,23 @@ def test_transcriber_names_its_model():
     assert Transcriber(LLM, max_concurrent=1).model == "gemini-3.5-flash"
 
 
+def test_profile_replaces_audio_defaults(monkeypatch, tmp_path, chunked, priced):
+    chunked(1)
+    sent = []
+
+    def complete(_self, params):
+        sent.append(params)
+        return _response()
+
+    monkeypatch.setattr(LLMClient, "_complete", complete)
+    Transcriber({**LLM, "params": {"seed": 7}}, max_concurrent=1).transcribe(
+        tmp_path / "a.mp3", tmp_path / ".text"
+    )
+    assert sent and all(
+        p["seed"] == 7 and "temperature" not in p and "reasoning_effort" not in p for p in sent
+    )
+
+
 def test_usage_is_accounted_like_extraction(monkeypatch, tmp_path, chunked, priced):
     chunked(650)
     monkeypatch.setattr(LLMClient, "_complete", lambda *_: _response())
@@ -438,6 +455,8 @@ def test_build_transcriber_resolves_the_tier():
 
 
 class FakeTranscriber:
+    params = None
+
     def __init__(self, model="m1", text="spoken words"):
         self.model = model
         self.identity = f"transcript:{model}:v1"

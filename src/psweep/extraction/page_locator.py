@@ -53,7 +53,7 @@ from psweep.exceptions import APIKeyError, ResponseOutcomeError
 from . import pdf_utils
 from .document_extractor import feedback_turns
 from .request_policy import RequestNotAdmittedError
-from .llm_factory import resolve_llm_kwargs
+from .llm_factory import request_identity, resolve_llm_kwargs
 from .provenance import SourceContext, prepend_source_context
 
 logger = logging.getLogger(__name__)
@@ -161,8 +161,7 @@ class _BaseLocator:
         section_description: str,
         *,
         model: str | None = None,
-        models: dict[str, str] | None = None,
-        default_model: str | None = None,
+        models: dict[str, Any] | None = None,
         llm_config: dict | None = None,
         context_windows: dict[str, int] | None = None,
         trigger_chars: int = DEFAULT_PAGE_TRIGGER_CHARS,
@@ -174,7 +173,6 @@ class _BaseLocator:
         self._description = section_description
         self._model = model
         self._models = models
-        self._default_model = default_model
         self._llm_config = llm_config
         self._context_windows = context_windows
         self.trigger_chars = int(trigger_chars)
@@ -282,10 +280,7 @@ class _BaseLocator:
             from .llm_factory import build_llm_client
 
             kwargs = resolve_llm_kwargs(
-                self._model,
-                models=self._models,
-                default_model=self._default_model,
-                llm_config=self._llm_config,
+                self._model, models=self._models, llm_config=self._llm_config
             )
             if not kwargs.get("api_key") or (
                 kwargs["provider"] == "azure"
@@ -296,7 +291,6 @@ class _BaseLocator:
             self._client = build_llm_client(
                 self._model,
                 models=self._models,
-                default_model=self._default_model,
                 llm_config=self._llm_config,
                 context_windows=self._context_windows,
             )
@@ -319,12 +313,7 @@ class _BaseLocator:
         return [i for i, score in enumerate(scores) if score >= threshold]
 
     def _fingerprint(self) -> str:
-        resolved = resolve_llm_kwargs(
-            self._model,
-            models=self._models,
-            default_model=self._default_model,
-            llm_config=self._llm_config,
-        )
+        resolved = resolve_llm_kwargs(self._model, models=self._models, llm_config=self._llm_config)
         settings = {
             "locator": type(self).__name__,
             "behavior_version": LOCATOR_BEHAVIOR_VERSION,
@@ -336,16 +325,7 @@ class _BaseLocator:
             "keywords": self._keywords,
             "trigger_chars": self.trigger_chars,
             "snippet_chars": self._snippet_chars,
-            "model": {
-                k: resolved.get(k)
-                for k in (
-                    "model",
-                    "provider",
-                    "base_url",
-                    "azure_endpoint",
-                    "azure_api_version",
-                )
-            },
+            "model": request_identity(resolved),
         }
         if isinstance(self, PageLocator):
             # The index is built from page text, so OCR and page rules change it.
@@ -396,8 +376,7 @@ class PageLocator(_BaseLocator):
         section_description: str,
         *,
         model: str | None = None,
-        models: dict[str, str] | None = None,
-        default_model: str | None = None,
+        models: dict[str, Any] | None = None,
         llm_config: dict | None = None,
         context_windows: dict[str, int] | None = None,
         trigger_chars: int = DEFAULT_PAGE_TRIGGER_CHARS,
@@ -412,7 +391,6 @@ class PageLocator(_BaseLocator):
             section_description,
             model=model,
             models=models,
-            default_model=default_model,
             llm_config=llm_config,
             context_windows=context_windows,
             trigger_chars=trigger_chars,

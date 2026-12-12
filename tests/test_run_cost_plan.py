@@ -8,7 +8,6 @@ import yaml
 from click.testing import CliRunner
 
 from psweep.cli.app import _paid_call_rows, partial_discovery_warning
-from psweep.config.model_registry import ModelRegistry
 from psweep.cli.main import cli
 from psweep.pipeline import execute_run_stages
 from psweep.workspace import Workspace
@@ -175,14 +174,33 @@ def test_run_warns_before_extraction_only_after_partial_discovery(
 
 
 def test_reconcile_and_validation_models_are_priced_without_a_run():
-    registry = ModelRegistry.from_config({"models": {"a": "gpt-4o", "odd": "acme-unpriced-2"}})
+    from psweep.cli.app import _planned_model_routes
+
     cfg = {
-        "_model_registry": registry,
+        "models": {"a": "gpt-4o", "odd": "acme-unpriced-2"},
         "extraction": {"model": "a"},
         "compilation": {"reconciliation": {"enabled": True, "model": "odd"}},
         "validation": {"models": ["a"], "judge": "odd"},
     }
-    rows = _paid_call_rows(cfg, None, ["extract", "compile", "validate"])
+    rows = _paid_call_rows(
+        _planned_model_routes(cfg, None, ["extract", "compile", "validate"]), None
+    )
     assert rows["Reconcile"] == "acme-unpriced-2"
     assert rows["Price unknown"] == "acme-unpriced-2 (spend will not be metered in dollars)"
-    assert _paid_call_rows({**cfg, "compilation": {}}, None, ["compile"]) == {}
+    assert (
+        _paid_call_rows(_planned_model_routes({**cfg, "compilation": {}}, None, ["compile"]), None)
+        == {}
+    )
+
+
+def test_plan_displays_profile_on_extraction_role(tmp_path, monkeypatch, schema_path):
+    out = _plan(
+        tmp_path,
+        monkeypatch,
+        schema_path,
+        {
+            "extraction": {"model": "p"},
+            "models": {"p": {"model": "gpt-6.2-sol", "params": {"reasoning_effort": "high"}}},
+        },
+    )
+    assert "gpt-6.2-sol (reasoning_effort=high)" in out

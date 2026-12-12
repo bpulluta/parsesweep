@@ -109,6 +109,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The view links to the full manifest and index and can be filtered with
   `--view-target`, `--view-field` or `--view-source`.
 
+### Fixed (run --target-limit pilots share extraction with full runs)
+- `run --target-limit/-n N` extracts the first N targets' documents and shared
+  sources from the consolidated curated set instead of the per-run
+  `discovered/latest/curated` snapshot. Pilot records carry full-run
+  fingerprints, so a later full run reuses them and `validate` no longer
+  reports them as stale. Curated files without discovery provenance wait for a
+  full run.
+- `extract --target-limit N` applies the same scope on its own.
+- `run -n` skips validation, which grades every target; the Run Plan says so.
+  Run `psweep validate` afterwards.
+- `--target-limit` fails config validation without `discovery.targets` (it was
+  silently ignored for `sources`), with `--fresh` (which resets every target,
+  not only the first N), and on `run --skip-discover --skip-extract`.
+- `run` reports `Documents found` from the consolidated curated set.
+- Cache impact: none for domains never piloted. Records extracted by an earlier
+  `run -n` were fingerprinted against the snapshot path and re-extract once
+  (paid). No review, search or `INSPECTOR_VERSION` change.
+
+### Added (per-alias LLM request params)
+- `models.<alias>` accepts either a model name or `{model, params}`. A non-empty
+  profile is type-checked against the pinned SDK at load and checked against the
+  resolved route before use, including combinations of options.
+- Profiled requests are strict: they replace implicit generation defaults and
+  never retry by stripping an authored temperature. Every stage using the alias
+  sends its params, including protected endpoint requests.
+- `psweep run` (including `--validate-config`) checks all planned model roles
+  before confirmation or stage execution. The run plan shows each profiled role's params.
+- This supersedes the **different provider/model** rule in “Changed (scope
+  budgeting, explicit locator)” below: `pages.auto_locate.model` is still required
+  and never inherited, but it may name the extraction alias or the same model at lower effort.
+- **Cache impact:** none for aliases without params; the locator relaxation changes no
+  fingerprint. Changing a used profile re-extracts affected documents (paid),
+  re-grades discovery if used for review/escalation (paid), re-runs reconciliation
+  (paid) and rebuilds compiled tables (local), misses challenger or judge caches
+  (paid), or re-transcribes audio (paid), according to the alias's roles.
+
 ### Fixed (crawl chrome and fragment links, malformed links, targeting hold reasons)
 - Crawled links are compared without an in-page `#anchor`, so `page#main-content`,
   `page#comments` and other anchor variants are one link, and links back to the

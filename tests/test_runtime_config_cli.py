@@ -3,6 +3,7 @@ import re
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import pytest
 from click.testing import CliRunner
 
 from psweep.cli.main import cli
@@ -102,6 +103,36 @@ extraction:
     assert result.exit_code == 0
 
 
+@pytest.mark.parametrize("command", ["extract", "run"])
+@pytest.mark.parametrize(
+    "locator,error",
+    [(None, "auto_locate.model is required"), ("primary", None), ("bad", "unsupported params")],
+)
+def test_locator_preflight(tmp_path, monkeypatch, schema_path, command, locator, error):
+    import yaml
+
+    monkeypatch.chdir(tmp_path)
+    targeting = {"section_description": "the rate schedules"}
+    if locator:
+        targeting["model"] = locator
+    config = {
+        "domain": "demo",
+        "schema": str(schema_path),
+        "models": {
+            "primary": {"model": "gpt-6.2-sol", "params": {"reasoning_effort": "max"}},
+            "bad": {"model": "gpt-6.2-sol", "params": {"top_p": 0.9}},
+        },
+        "extraction": {"model": "primary", "pages": {"auto_locate": targeting}},
+    }
+    path = tmp_path / "run.yaml"
+    path.write_text(yaml.safe_dump(config))
+    with patch("psweep.pipeline.subprocess.run") as stage:
+        result = CliRunner().invoke(cli, [command, "--config", str(path), "--validate-config"])
+    stage.assert_not_called()
+    assert result.exit_code == int(bool(error)), result.output
+    assert (error or "validation passed") in " ".join(result.output.replace("│", "").split())
+
+
 def test_run_validate_config_fails_on_unknown_keys(tmp_path, schema_path):
     config_path = tmp_path / "run.yaml"
     config_path.write_text(
@@ -155,7 +186,7 @@ extraction:
     assert stale_record.read_text() == "{}"
 
 
-def test_run_summary_prefers_latest_curated_when_discovery_runs(tmp_path, monkeypatch, schema_path):
+def test_run_summary_counts_consolidated_curated(tmp_path, monkeypatch, schema_path):
     config_path = tmp_path / "run.yaml"
     monkeypatch.chdir(tmp_path)
     workspace = Workspace("demo")
@@ -194,7 +225,46 @@ extraction:
         )
 
     assert result.exit_code == 0
-    assert re.search(r"Documents found\s+2", result.output) is not None
+    assert re.search(r"Documents found\s+5", result.output) is not None
+
+
+TARGETS = "{targets: [{label: t1, query: q1}]}"
+SOURCES = "{sources: ['https://example.org/a.pdf']}"
+NEEDS_TARGETS = "--target-limit requires discovery.targets"
+NO_FRESH = "--target-limit cannot be combined with --fresh"
+
+
+@pytest.mark.parametrize(
+    ("discovery", "argv", "message"),
+    [
+        (SOURCES, ["run", "-n", "1"], NEEDS_TARGETS),
+        (SOURCES, ["run", "--skip-discover", "-n", "1"], NEEDS_TARGETS),
+        (SOURCES, ["discover", "--target-limit", "1"], NEEDS_TARGETS),
+        (SOURCES, ["extract", "--target-limit", "1"], NEEDS_TARGETS),
+        (TARGETS, ["run", "-n", "1", "--fresh"], NO_FRESH),
+        (TARGETS, ["run", "--skip-discover", "-n", "1", "--fresh"], NO_FRESH),
+        (TARGETS, ["discover", "--target-limit", "1", "--fresh"], NO_FRESH),
+        (TARGETS, ["extract", "--target-limit", "1", "--fresh"], NO_FRESH),
+        (
+            TARGETS,
+            ["run", "--skip-discover", "--skip-extract", "-n", "1"],
+            "--target-limit needs a discover or extract stage",
+        ),
+    ],
+)
+def test_target_limit_rejects_runs_it_cannot_scope(
+    tmp_path, monkeypatch, schema_path, discovery, argv, message
+):
+    monkeypatch.chdir(tmp_path)
+    config_path = tmp_path / "run.yaml"
+    config_path.write_text(
+        f"domain: demo\nschema: {schema_path.as_posix()}\ndiscovery: {discovery}\nextraction:\n",
+        encoding="utf-8",
+    )
+    result = CliRunner().invoke(cli, [*argv, "--config", str(config_path), "--validate-config"])
+    assert result.exit_code == 1, result.output
+    assert message in _panel_text(result.output)
+    assert not (tmp_path / "outputs").exists()
 
 
 def test_config_runtime_catalog_json_output():
@@ -704,7 +774,7 @@ def test_target_limit_help_is_worded_once():
         for name, command in cli.commands.items()
         if any(p.name == "target_limit" for p in command.params)
     }
-    assert {"run", "discover"} <= set(helps)
+    assert {"run", "discover", "extract"} <= set(helps)
     assert set(helps.values()) == {"Use only the first N targets (pilot runs)."}
 
 

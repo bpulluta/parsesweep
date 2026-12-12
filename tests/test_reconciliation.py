@@ -260,6 +260,25 @@ def test_atomic_choice_and_cached_decision(setup, meaning):
     assert c.reconciliation_costs["llm_calls"] == 0
 
 
+def test_reconciliation_profile_invalidates_compiled_table_and_decision(setup, monkeypatch):
+    from psweep.extraction.llm_factory import resolve_llm_kwargs
+
+    records, inputs, calls, write, compiler, _, _ = setup
+    monkeypatch.setattr("psweep.compilation.reconciliation.resolve_llm_kwargs", resolve_llm_kwargs)
+    inputs.update(model="primary", models={"primary": "gpt-6.2-sol"}, llm_config={})
+    write("a", "yes", "first")
+    write("b", "no", "second")
+    original = compiler().fingerprint(records)
+    compiler().compile_from_directory(records)
+    assert len(calls) == 1
+    inputs["models"]["primary"] = {"model": "gpt-6.2-sol", "params": {"reasoning_effort": "high"}}
+    updated = compiler()
+    assert updated.fingerprint(records) != original
+    updated.compile_from_directory(records)
+    assert len(calls) == 2
+    assert updated.reconciliation_costs["params"] == {"reasoning_effort": "high"}
+
+
 def test_agreement_needs_no_provider_or_cache(setup):
     records, inputs, calls, write, compiler, *_ = setup
     write("a", "same", "unit")

@@ -21,10 +21,11 @@ from psweep.discovery.constants import DEFAULT_REVIEW_KEEP_TOP
 from psweep.discovery.engine import DiscoveryEngine, DiscoveryRequest
 from psweep.discovery.garbage_collector import GarbageCollector
 from psweep.discovery.request_inputs import discovery_request_fields
-from psweep.discovery.targets import iter_targets
+from psweep.discovery.targets import TARGET_LIMIT_WITH_FRESH, iter_targets
 from psweep.exceptions import PipelineError
 from psweep.outcomes import EXIT_PARTIAL
 from psweep.pipeline import (
+    _extraction_locator_config,
     build_run_stage_commands,
     count_curated_documents,
     count_extracted_documents,
@@ -34,10 +35,45 @@ from psweep.pipeline import (
 from psweep.workspace import Workspace
 
 
-def _paid_call_rows(
+def _planned_model_routes(
     cfg: dict[str, Any],
-    discover_fields: dict[str, object] | None,
+    discovery: DiscoveryRequest | None,
     stages: Sequence[str],
+) -> dict[str, dict]:
+    """Resolve once for both the offline run preflight and its paid-call plan."""
+    from psweep.compilation.reconciliation import resolve_model
+    from psweep.extraction.llm_factory import resolve_llm_kwargs
+
+    routes = DiscoveryEngine.review_routes(discovery) if discovery is not None else {}
+    models = cfg.get("models")
+    extraction = {"models": models, **(cfg.get("extraction") or {})}
+    provider = extraction.get("provider")
+    if "extract" in stages:
+        routes["Extract"] = resolve_llm_kwargs(
+            extraction.get("model"), models=models, provider=provider
+        )
+        locator = _extraction_locator_config(extraction)
+        if locator:
+            routes["Locator"] = locator
+        if transcription := extraction.get("transcription_model"):
+            routes["Transcribe"] = resolve_llm_kwargs(transcription, models=models)
+    policy = (cfg.get("compilation") or {}).get("reconciliation") or {}
+    if "compile" in stages and policy.get("enabled"):
+        _, routes["Reconcile"] = resolve_model(policy, extraction)
+    if "validate" in stages:
+        validation = cfg["validation"]
+        for alias in validation["models"]:
+            routes[f"Contender {alias}"] = resolve_llm_kwargs(
+                alias, models=models, provider=provider
+            )
+        if alias := validation["judge"]:
+            routes["Judge"] = resolve_llm_kwargs(alias, models=models)
+    return routes
+
+
+def _paid_call_rows(
+    routes: dict[str, dict],
+    request: DiscoveryRequest | None,
 ) -> dict[str, str]:
     """Run-plan rows for the paid stages; no network or LLM call is made.
 
@@ -48,17 +84,16 @@ def _paid_call_rows(
     from psweep.discovery.connectors.serpapi_seeker import resolve_search_queries
     from psweep.utils.model_pricing import get_model_pricing
 
-    registry = cfg["_model_registry"]
     rows: dict[str, str] = {}
-    models: list[str] = []
 
-    def resolve(alias: object) -> str:
-        name = registry.get_model(str(alias) if alias else None).model
-        models.append(name)
-        return name
+    def label(role: str) -> str:
+        route = routes[role]
+        params = ", ".join(
+            f"{key}={value}" for key, value in sorted(route.get("params", {}).items())
+        )
+        return f"{route['model']} ({params})" if params else route["model"]
 
-    if discover_fields is not None and "discover" in stages:
-        request = DiscoveryRequest(**discover_fields)
+    if request is not None:
         # The engine's own per-target query builder, so the plan counts what search runs.
         inputs = DiscoveryEngine._build_seeker_inputs(request)  # noqa: SLF001
         queries = sum(len(resolve_search_queries(item)) for item in inputs)
@@ -72,44 +107,34 @@ def _paid_call_rows(
                 + (" + fallback for weak targets" if request.fallback_queries else "")
             )
         review = request.document_review or {}
-        if str(review.get("document_description") or "").strip():
+        if "model" in routes:
             keep_top = review.get("keep_top", DEFAULT_REVIEW_KEEP_TOP)
             parts = [
                 (
-                    f"{resolve(review.get('model'))} grades "
+                    f"{label('model')} grades "
                     f"≤{request.selection_primary_per_target} downloads/target, keeps {keep_top}"
                 )
             ]
-            if review.get("escalate_model"):
-                parts.append(f"escalate {resolve(review['escalate_model'])}")
+            if "escalate_model" in routes:
+                parts.append(f"escalate {label('escalate_model')}")
             if request.max_review_calls is not None:
                 parts.append(f"ceiling {request.max_review_calls}/target")
             rows["Review"] = "; ".join(parts)
 
-    if "extract" in stages:
-        extraction = cfg.get("extraction") or {}
-        extract_model = resolve(extraction.get("model"))
-        row = extract_model
-        targeting = extraction.get("page_targeting") or {}
-        if targeting.get("enabled"):
-            locator = resolve(targeting["model"]) if targeting.get("model") else extract_model
-            row += f"; page targeting {locator}"
+    if "Extract" in routes:
+        row = label("Extract")
+        if "Locator" in routes:
+            row += f"; page targeting {label('Locator')}"
         rows["Extract"] = row
-        if extraction.get("transcription_model"):
-            resolve(extraction["transcription_model"])
+    for role, route in routes.items():
+        if role == "Reconcile" or (
+            route.get("params")
+            and (role in {"Transcribe", "Judge"} or role.startswith("Contender "))
+        ):
+            rows[role] = label(role)
 
-    reconciliation = (cfg.get("compilation") or {}).get("reconciliation") or {}
-    if reconciliation.get("enabled"):
-        rows["Reconcile"] = resolve(reconciliation.get("model"))
-
-    validation = cfg.get("validation") if "validate" in stages else None
-    if validation:
-        for alias in validation["models"]:
-            resolve(alias)
-        if validation["judge"]:
-            resolve(validation["judge"])
-
-    unpriced = [name for name in dict.fromkeys(models) if get_model_pricing(name) is None]
+    names = dict.fromkeys(route["model"] for route in routes.values())
+    unpriced = [name for name in names if get_model_pricing(name) is None]
     if unpriced:
         rows["Price unknown"] = f"{', '.join(unpriced)} (spend will not be metered in dollars)"
     return rows
@@ -192,7 +217,7 @@ def run(
 
     Usage:
         psweep run --config config/my_domain/run.yaml
-        psweep run --config config/my_domain/run.yaml --target-limit 3 --fresh --yes
+        psweep run --config config/my_domain/run.yaml --target-limit 3 --yes
 
     Adding new targets:
         1. Add rows to the targets file named by discovery.targets
@@ -230,11 +255,16 @@ def run(
     if not skip_extract:
         preflight_commands.append("extract")
     preflight_commands.append("compile")
-    validation = cfg.get("validation") if not skip_extract else None
+    validation = cfg.get("validation") if not skip_extract and target_limit is None else None
     if validation:
         preflight_commands.append("validate")
 
     try:
+        if target_limit is not None:
+            if fresh:
+                raise RuntimeConfigError(TARGET_LIMIT_WITH_FRESH)
+            if not {"discover", "extract"} & set(preflight_commands):
+                raise RuntimeConfigError("--target-limit needs a discover or extract stage")
         discover_fields: dict[str, object] | None = None
         configured_targets = 0
         if discovery_enabled and not skip_discover:
@@ -253,7 +283,7 @@ def run(
         for command_name in preflight_commands:
             stage_inputs = resolve_command_config(
                 command=command_name,
-                cli_values={},
+                cli_values={"target_limit": target_limit} if command_name == "extract" else {},
                 config_data=cfg,
             )
             if command_name == "compile":
@@ -285,7 +315,9 @@ def run(
                 "or run discover-only.",
             )
             raise click.exceptions.Exit(1)
-    except RuntimeConfigError as exc:
+        discovery = DiscoveryRequest(**discover_fields) if discover_fields is not None else None
+        routes = _planned_model_routes(cfg, discovery, preflight_commands)
+    except ValueError as exc:
         view.error("Run preflight failed", str(exc))
         raise click.exceptions.Exit(1) from None
 
@@ -303,7 +335,11 @@ def run(
     if not discovery_enabled:
         plan_rows["Targets"] = "n/a (discovery not configured)"
     elif discover_fields is None:
-        plan_rows["Targets"] = "n/a (--skip-discover)"
+        plan_rows["Targets"] = (
+            f"first {target_limit} (existing curation; --skip-discover)"
+            if target_limit is not None
+            else "n/a (--skip-discover)"
+        )
     else:
         planned = len(discover_fields["targets"] or [])
         plan_rows["Targets"] = (
@@ -321,15 +357,7 @@ def run(
             "extracted+compiled outputs; re-extract docs)"
         )
 
-    stages_list: list[str] = []
-    if not skip_discover and discovery_enabled:
-        stages_list.append("discover")
-
-    if not skip_extract:
-        stages_list.append("extract")
-    stages_list.append("compile")
     if validation:
-        stages_list.append("validate")
         plan_rows["Validate"] = ", ".join(
             [
                 f"{1 + len(validation['models'])} contenders",
@@ -342,8 +370,10 @@ def run(
                 ),
             ]
         )
-    plan_rows["Stages"] = " → ".join(stages_list)
-    plan_rows.update(_paid_call_rows(cfg, discover_fields, stages_list))
+    elif target_limit is not None and cfg.get("validation") and not skip_extract:
+        plan_rows["Validate"] = "skipped for --target-limit (it grades every target)"
+    plan_rows["Stages"] = " → ".join(preflight_commands)
+    plan_rows.update(_paid_call_rows(routes, discovery))
 
     view.config(plan_rows, title="Run Plan")
 
@@ -367,11 +397,6 @@ def run(
         discovery_enabled=discovery_enabled,
         fresh=fresh,
         target_limit=target_limit,
-        extract_input_path=(
-            workspace.latest / "curated"
-            if (not skip_discover and discovery_enabled and target_limit is not None)
-            else None
-        ),
         extra_flags=flags,
         domain=domain,
     )
@@ -408,17 +433,9 @@ def run(
             if partial_stages
             else "complete"
         ),
-        "Stages": " → ".join(stages_list),
+        "Stages": " → ".join(preflight_commands),
     }
-    # Report run-scoped discovery output when this invocation executed discovery.
-    # Fallback to consolidated curated only when latest is unavailable.
-    latest_curated_dir = workspace.latest / "curated"
-    final_curated_dir = (
-        latest_curated_dir
-        if (not skip_discover and discovery_enabled and latest_curated_dir.exists())
-        else workspace.curated
-    )
-    doc_count = count_curated_documents(final_curated_dir)
+    doc_count = count_curated_documents(workspace.curated)
     if doc_count:
         summary_rows["Documents found"] = str(doc_count)
     final_extracted = count_extracted_documents(workspace.extracted)

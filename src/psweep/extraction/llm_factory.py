@@ -1,7 +1,7 @@
 """Resolve model names, providers, and credentials for every LLM stage.
 
 Extraction, discovery review, page targeting, and validation share this
-boundary. Stage values can be literal model names or string aliases
+boundary. Stage values can be literal model names or aliases
 from the top-level ``models`` map. Alias names are user-chosen.
 
 Model precedence is stage value (alias or literal), explicit caller
@@ -23,6 +23,8 @@ import logging
 import os
 from typing import Any
 from urllib.parse import urlsplit
+
+from .request_params import canonical, check_route
 
 logger = logging.getLogger(__name__)
 
@@ -66,24 +68,33 @@ def _get_llm_config(llm_config: dict[str, Any] | None) -> dict[str, Any]:
     return get_config().llm_config or {}
 
 
+def resolve_model_spec(
+    stage_value: str | None,
+    *,
+    models: dict[str, Any] | None = None,
+    llm_config: dict[str, Any] | None = None,
+    default_model: str | None = None,
+) -> tuple[str, dict[str, Any] | None]:
+    """Resolve a model alias or literal using shared precedence."""
+    from psweep.config.model_registry import parse_model_alias
+
+    ref = stage_value or default_model
+    if ref:
+        return parse_model_alias(ref, models[ref]) if models and ref in models else (ref, None)
+    return str(_get_llm_config(llm_config).get("model") or DEFAULT_MODEL), None
+
+
 def resolve_model_name(
     stage_value: str | None,
     *,
-    models: dict[str, str] | None = None,
+    models: dict[str, Any] | None = None,
     llm_config: dict[str, Any] | None = None,
     default_model: str | None = None,
 ) -> str:
-    """Resolve a model alias or literal using shared precedence."""
-    models = models or {}
-    cfg = _get_llm_config(llm_config)
-
-    if stage_value:
-        return models.get(stage_value, stage_value)
-    if default_model:
-        return models.get(default_model, default_model)
-    if cfg.get("model"):
-        return str(cfg["model"])
-    return DEFAULT_MODEL
+    """Resolve just the concrete name, e.g. for pricing."""
+    return resolve_model_spec(
+        stage_value, models=models, llm_config=llm_config, default_model=default_model
+    )[0]
 
 
 def detect_provider(model: str) -> str:
@@ -110,7 +121,7 @@ def detect_provider(model: str) -> str:
 def resolve_llm_kwargs(
     stage_value: str | None,
     *,
-    models: dict[str, str] | None = None,
+    models: dict[str, Any] | None = None,
     llm_config: dict[str, Any] | None = None,
     default_model: str | None = None,
     provider: str | None = None,
@@ -133,13 +144,20 @@ def resolve_llm_kwargs(
         if provider == "auto":
             provider = None
     cfg = _get_llm_config(llm_config)
-    resolved_model = resolve_model_name(
+    resolved_model, params = resolve_model_spec(
         stage_value,
         models=models,
         llm_config=cfg,
         default_model=default_model,
     )
+    kwargs = _route_kwargs(resolved_model, provider, cfg)
+    if params is not None:
+        check_route(resolved_model, kwargs["provider"], params, proxy=bool(kwargs.get("base_url")))
+        kwargs["params"] = params
+    return kwargs
 
+
+def _route_kwargs(resolved_model: str, provider: str | None, cfg: dict[str, Any]) -> dict[str, Any]:
     # Proxy credentials/routing apply regardless of provider or model.
     if cfg.get("base_url"):
         return {
@@ -180,25 +198,46 @@ def resolve_llm_kwargs(
     }
 
 
+def route_identity(kwargs: dict[str, Any]) -> dict[str, Any]:
+    """Credential-free route as resolved, preserving the breaker's existing key shape."""
+    return {k: v for k, v in kwargs.items() if k not in {"api_key", "params"}}
+
+
+def request_identity(kwargs: dict[str, Any]) -> dict[str, Any]:
+    """Normalized routing fields used by extraction/compilation fingerprints."""
+    result = {
+        k: kwargs.get(k)
+        for k in ("model", "provider", "base_url", "azure_endpoint", "azure_api_version")
+    }
+    if "params" in kwargs:
+        result["params"] = kwargs["params"]
+    return result
+
+
 def model_identity(
     stage_value: str | None,
     *,
-    models: dict[str, str] | None = None,
+    models: dict[str, Any] | None = None,
     provider: str | None = None,
-) -> tuple[str, str | None, str | None]:
-    """``(model, provider, endpoint)`` that a stage value routes to; never a key."""
+) -> tuple[str, str | None, str | None, str | None]:
+    """Resolved contender identity: model, provider, endpoint and canonical profile."""
     kwargs = resolve_llm_kwargs(stage_value, models=models, provider=provider)
     endpoint = kwargs.get("base_url") or kwargs.get("azure_endpoint")
     if endpoint:
         parts = urlsplit(endpoint)
         endpoint = f"{parts.scheme}://{parts.netloc}{parts.path}"
-    return kwargs["model"], kwargs.get("provider"), endpoint
+    return (
+        kwargs["model"],
+        kwargs.get("provider"),
+        endpoint,
+        canonical(kwargs["params"]) if "params" in kwargs else None,
+    )
 
 
 def build_llm_client(
     stage_value: str | None,
     *,
-    models: dict[str, str] | None = None,
+    models: dict[str, Any] | None = None,
     llm_config: dict[str, Any] | None = None,
     default_model: str | None = None,
     context_windows: dict[str, int] | None = None,

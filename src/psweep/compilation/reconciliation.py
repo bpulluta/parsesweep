@@ -18,6 +18,7 @@ from psweep.extraction.llm_factory import (
     DEFAULT_MAX_CONCURRENT,
     build_llm_client,
     resolve_llm_kwargs,
+    request_identity,
 )
 from psweep.extraction.schema_utils import build_schema_validator, schema_diagnostics
 from psweep.utils.file_io import atomic_json, publication_lock
@@ -120,10 +121,7 @@ def resolve_model(policy, inputs):
     routing = resolve_llm_kwargs(
         model, models=inputs.get("models"), llm_config=inputs.get("llm_config")
     )
-    return model, {
-        key: routing.get(key)
-        for key in ("model", "provider", "base_url", "azure_endpoint", "azure_api_version")
-    }
+    return model, request_identity(routing)
 
 
 def _digest(value):
@@ -392,6 +390,11 @@ class Reconciler:
                                 "llm_calls": usage["calls"],
                                 "unknown_cost_calls": usage.get("unknown_cost_calls", 0),
                                 "models": [self.identity["model"]],
+                                **(
+                                    {"params": self.identity["params"]}
+                                    if "params" in self.identity
+                                    else {}
+                                ),
                                 "attempt_ids": [attempt],
                                 "run_id": self.run_id,
                             }
@@ -559,6 +562,8 @@ class Reconciler:
             attempt_ids=[a for r in results for a in r[3].get("attempt_ids", [])],
             run_id=self.run_id,
         )
+        if costs["models"] and "params" in self.identity:
+            costs["params"] = self.identity["params"]
         field_names = set(self.fields)
         roster_stats = {
             "roster_targets": len(rows),

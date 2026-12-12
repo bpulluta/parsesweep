@@ -10,7 +10,12 @@ from typing import Any
 
 import yaml
 
-from psweep.discovery.targets import TargetSpecError, subject_phrase_index
+from psweep.discovery.targets import (
+    TARGET_LIMIT_WITH_FRESH,
+    TargetSpecError,
+    limited_target_ids,
+    subject_phrase_index,
+)
 from psweep.extraction.llm_factory import DEFAULT_LLM_TIMEOUT_SECONDS, DEFAULT_MAX_CONCURRENT
 from psweep.workspace import (
     Workspace,
@@ -25,7 +30,7 @@ from .discovery_config import (
     resolve_discovery_section,
 )
 from .errors import RuntimeConfigError, reject_unknown_keys
-from .model_registry import ModelRegistry, ModelRegistryError
+from .model_registry import ModelRegistry, ModelRegistryError, parse_model_alias
 
 
 # The one registry of user-facing config keys: allowed keys per section derive
@@ -46,7 +51,10 @@ _KEY_DOCS: dict[str, dict[str, tuple[str, str]]] = {
                 "(default: schema.json beside the config file)."
             ),
         ),
-        "models": ("optional", "Model aliases (alias: model name) any stage's model: can use."),
+        "models": (
+            "optional",
+            "Model aliases: a model name or {model, params}, usable by any stage.",
+        ),
         "model_context_windows": (
             "advanced",
             "Prompt-token window per model name, for fail-fast over-budget checks.",
@@ -250,27 +258,16 @@ _CONFIG_SUFFIXES = (".yaml", ".yml", ".json")
 
 
 def _validate_models_block(models: Any) -> None:
-    """Validate the optional top-level ``models`` alias map.
-
-    Must be a mapping of non-empty alias-name strings to non-empty model-name
-    strings (e.g. ``{fast: gpt-4o-mini, accurate: gpt-5}``). Alias names are
-    entirely user-chosen — there are no reserved names — so a domain can define
-    whatever aliases it needs and reference them from any stage's ``model:``.
-    """
+    """Validate the optional top-level alias map before stage resolution."""
     if models is None:
         return
     if not isinstance(models, dict):
         raise RuntimeConfigError("'models' must be a mapping of alias-name -> model-name")
     for key, value in models.items():
-        if (
-            not isinstance(key, str)
-            or not key.strip()
-            or not isinstance(value, str)
-            or not value.strip()
-        ):
-            raise RuntimeConfigError(
-                "'models' must map non-empty alias names to non-empty model names"
-            )
+        try:
+            parse_model_alias(key, value)
+        except ModelRegistryError as exc:
+            raise RuntimeConfigError(str(exc)) from exc
 
 
 def _validate_model_context_windows_block(windows: Any) -> None:
@@ -667,7 +664,12 @@ def _resolve_validation_section(cfg: dict[str, Any], config_path: Path) -> dict[
             raise RuntimeConfigError("validation.min_accuracy must be in (0, 1]")
         if not references:
             raise RuntimeConfigError("min_accuracy needs validation.references")
-    _check_validation_models(cfg, models, judge)
+    try:
+        _check_validation_models(cfg, models, judge)
+    except RuntimeConfigError:
+        raise
+    except ValueError as exc:
+        raise RuntimeConfigError(str(exc)) from exc
     paths = []
     for reference in references:
         path = config_relative_path(reference, config_path.parent)
@@ -1109,10 +1111,11 @@ def resolve_compilation_metadata(resolved: dict[str, Any]):
     try:
         metadata = SchemaMetadata.for_compilation(Path(resolved["schema"]), resolved)
         if (resolved.get("reconciliation") or {}).get("enabled"):
-            from psweep.compilation.reconciliation import policy_contract
+            from psweep.compilation.reconciliation import policy_contract, resolve_model
             from psweep.extraction.roster import load_roster
 
-            policy_contract(metadata, resolved, load_roster(resolved, metadata))
+            policy = policy_contract(metadata, resolved, load_roster(resolved, metadata))
+            resolve_model(policy, resolved)
     except (SchemaError, ConfigurationError, ValueError, TypeError, OSError) as exc:
         raise RuntimeConfigError(f"Compilation contract is invalid: {exc}") from exc
     else:
@@ -1214,6 +1217,15 @@ def resolve_command_config(
     ):
         try:
             subject_phrase_index(merged.get("targets"), fields, merged.get("partition_by"))
+        except TargetSpecError as exc:
+            raise RuntimeConfigError(str(exc)) from exc
+    if section_name in {"discovery", "extraction"} and merged.get("target_limit") is not None:
+        if merged.get("fresh"):
+            raise RuntimeConfigError(TARGET_LIMIT_WITH_FRESH)
+        try:
+            limited_target_ids(
+                merged.get("targets"), merged["target_limit"], merged.get("partition_by")
+            )
         except TargetSpecError as exc:
             raise RuntimeConfigError(str(exc)) from exc
 

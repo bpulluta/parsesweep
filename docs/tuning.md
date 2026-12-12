@@ -10,8 +10,11 @@ addresses it; defaults and exact rules are in the
 1. **Start minimal.** Copy `config/TEMPLATE.yaml` (search and review) or
    `config/example/` (known URLs). Set the required keys and run
    `psweep run --config … --validate-config`.
-2. **Run a slice:** `psweep run --config … -n 3`. Re-runs of the same slice are
-   cheap: searches and grades are cached, and unchanged documents are reused.
+2. **Run a slice:** `psweep run --config … -n 3`, then
+   `psweep validate --config …`: a `-n` run skips validation, and validate
+   reports stale while other targets' curated documents await extraction.
+   Re-runs of the slice are cheap: searches and grades are cached, and
+   unchanged documents are reused, also by the full run.
 3. **Measure:**
    - cost per stage in `compiled/run_accounting.json`,
    - discovery quality in `review.csv`,

@@ -108,6 +108,7 @@ class DocumentExtractor:
         base_url: str | None = None,
         timeout: int | None = None,
         reasoning_models: list[str] | None = None,
+        params: dict[str, Any] | None = None,
     ):
         """
         Initialize document extractor.
@@ -157,6 +158,7 @@ class DocumentExtractor:
             base_url=base_url,
             timeout=timeout,
             reasoning_models=reasoning_models,
+            params=params,
         )
 
     def extract(

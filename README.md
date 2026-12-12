@@ -68,7 +68,8 @@ pixi run psweep run --config config/my_domain/run.yaml -n 3   # first 3 targets 
 
 Check `outputs/my_domain/compiled/` for the table. If something is missing or
 wrong, [Tuning & Iteration](docs/tuning.md#converge-a-new-domain) maps each
-symptom to the setting that fixes it. When 3 targets look right, drop `-n 3`.
+symptom to the setting that fixes it. When 3 targets look right, drop `-n 3`;
+the full run reuses their extraction.
 
 ## How it works
 

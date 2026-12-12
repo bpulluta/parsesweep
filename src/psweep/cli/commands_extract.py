@@ -113,6 +113,12 @@ def _render_extraction(plan, view):
     help="Process only first N pending files",
 )
 @click.option(
+    "--target-limit",
+    type=click.IntRange(min=1),
+    default=None,
+    help="Use only the first N targets (pilot runs).",
+)
+@click.option(
     "--fresh",
     is_flag=True,
     default=False,
@@ -155,6 +161,7 @@ def extract(
     model: str,  # noqa: ARG001 - read via _explicit_cli_overrides
     provider: str,
     limit: int | None,  # noqa: ARG001 - read via _explicit_cli_overrides
+    target_limit: int | None,  # noqa: ARG001 - read via _explicit_cli_overrides
     fresh: bool,
     domain: str | None,  # noqa: ARG001 - read via _explicit_cli_overrides
     max_context: int,
@@ -179,6 +186,7 @@ def extract(
     ::
 
         psweep extract --config config/my_domain/run.yaml --fresh
+        psweep extract --config config/my_domain/run.yaml --target-limit 3
         psweep extract docs/ --schema config/my_domain/schema.json
         psweep extract docs/ --schema s.json --model gpt-4o --provider azure
     """
@@ -202,6 +210,7 @@ def extract(
             "provider",
             "model",
             "limit",
+            "target_limit",
             "max_context",
             "fresh",
             "domain",
@@ -248,14 +257,15 @@ def extract(
                 view.success("Runtime config validation passed for extract command")
             return
         view.header("DOCUMENT EXTRACTION")
-        view.config(
-            {
-                "Input": str(resolved_inputs["path"]),
-                "Files": str(len(plan["documents"])),
-                "Model": plan["llm"]["model"],
-                "Output": str(plan["output"]),
-            }
-        )
+        header = {
+            "Input": str(resolved_inputs["path"]),
+            "Files": str(len(plan["documents"])),
+            "Model": plan["llm"]["model"],
+            "Output": str(plan["output"]),
+        }
+        if resolved_inputs.get("target_limit") is not None:
+            header["Target Limit"] = str(resolved_inputs["target_limit"])
+        view.config(header)
 
         outcome = _render_extraction(plan, view)
     except (ParseSweepError, OSError, ValueError, TypeError) as exc:

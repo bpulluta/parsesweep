@@ -1,7 +1,7 @@
 """Tests for LLMClient proxy/base_url routing and response-handling robustness.
 
 Covers the three-part fix for litellm.nlr.gov-style proxy deployments:
-  1. openai/ prefix in _format_model_for_litellm forces /chat/completions routing.
+  1. openai/ prefix from litellm_route forces /chat/completions routing.
   2. response_format is JSON mode in proxy mode (strict schemas need a direct provider).
   3. Response content is stripped before empty-check and JSON parsing.
 
@@ -51,7 +51,7 @@ def _client(model, **kwargs):
     return LLMClient(api_key="test-key", model=model, base_url=BASE_URL, **kwargs)
 
 
-# ── _format_model_for_litellm in proxy mode ──────────────────────────────────
+# ── litellm_route in proxy mode ──────────────────────────────────────────────
 
 
 class TestProxyModelFormatting:
@@ -126,8 +126,8 @@ class TestProxyApiParams:
 
     def test_response_format_sent_in_proxy_mode(self):
         # response_format is a standard OpenAI-compatible param. Always send it:
-        # LiteLLM proxies translate it to each backend's native JSON mode, and
-        # litellm.drop_params=True silently drops it for backends that don't
+        # LiteLLM proxies translate it to each backend's native JSON mode, and an
+        # unprofiled request's drop_params=True drops it for backends that don't
         # support it. Without it, Claude-family models prepend non-JSON preamble.
         params = self._extract_with_capture("claude-haiku-4-5")
         assert params.get("response_format") == {"type": "json_object"}
