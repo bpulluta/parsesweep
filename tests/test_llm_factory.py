@@ -51,6 +51,35 @@ def test_concrete_model_is_not_resolved_as_a_second_alias():
     assert kwargs["model"] == "secondary"
 
 
+@pytest.mark.parametrize(
+    ("model", "params"),
+    [
+        ("gpt-6.2-sol", {"top_p": 0.9}),
+        ("gpt-6.2-sol", {"reasoning_effort": "max", "temperature": 0}),
+        ("gpt-4o-mini", {"reasoning_effort": "medium"}),
+    ],
+)
+def test_profile_rejected_by_route(model, params):
+    models = {"p": {"model": model, "params": params}}
+    with pytest.raises(ValueError, match=model):
+        llm_factory.resolve_llm_kwargs("p", models=models, llm_config=OPENAI_CFG)
+
+
+def test_profiled_proxy_route_and_identity(monkeypatch):
+    cfg = {**OPENAI_CFG, "base_url": "https://proxy.invalid/v1"}
+    monkeypatch.setattr("psweep.utils.config.get_config", lambda: SimpleNamespace(llm_config=cfg))
+    models = {
+        "p": {"model": "gpt-6.2-sol", "params": {"reasoning_effort": "max"}},
+        "s": {"model": "gpt-6.2-sol", "params": {"reasoning_effort": "medium"}},
+        "legacy": "gpt-6.2-sol",
+    }
+    assert "params" not in llm_factory.resolve_llm_kwargs("legacy", models=models)
+    assert llm_factory.resolve_llm_kwargs("s", models=models)["params"] == models["s"]["params"]
+    assert llm_factory.model_identity("p", models=models) != llm_factory.model_identity(
+        "s", models=models
+    )
+
+
 def test_default_model_alias_used_when_no_stage_value():
     """Default model alias used when no stage value."""
     models = {"fast": "gpt-4o-mini", "accurate": "gpt-5"}

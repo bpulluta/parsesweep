@@ -72,6 +72,26 @@ def prompt_schema(schema: dict[str, Any]) -> dict[str, Any]:
 RETRY_ATTEMPTS = 4
 
 
+def litellm_route(model: str, provider: str, *, proxy: bool = False) -> str:
+    """Select the same transport for route validation and completion."""
+    if proxy:
+        return model if model.startswith("openai/") else f"openai/{model}"
+    if provider == "azure" and not model.startswith("azure/"):
+        return f"azure/{model}"
+    if provider == "gemini" and not model.startswith(("gemini/", "google/")):
+        return f"gemini/{model}"
+    return model
+
+
+def litellm_provider(model: str, provider: str, *, proxy: bool = False) -> str:
+    """LiteLLM provider selected by the effective route, not the alias spelling."""
+    if proxy:
+        return "openai"
+    if model.startswith("openrouter/"):
+        return "openrouter"
+    return "meta_llama" if provider == "meta" else provider
+
+
 @dataclass(frozen=True)
 class Completion:
     """One answered request: the first choice and its measured usage."""
@@ -179,7 +199,7 @@ class LLMClient:
         self.provider = provider or detect_provider(model)
 
         # Format model name for LiteLLM
-        self.model = self._format_model_for_litellm(model, self.provider)
+        self.model = litellm_route(model, self.provider, proxy=bool(base_url))
 
         # Configure LiteLLM
         litellm.drop_params = True  # Drop unsupported params
@@ -199,44 +219,6 @@ class LLMClient:
         with self._usage_lock:
             for key, value in deltas.items():
                 self.usage[key] += value
-
-    def _format_model_for_litellm(self, model: str, provider: str) -> str:
-        """
-        Format model name for LiteLLM.
-
-        In endpoint-override mode (base_url set): model names are prefixed with
-        "openai/" so LiteLLM uses /chat/completions instead of a provider-specific
-        path. LiteLLM strips the prefix before forwarding, so the proxy receives
-        the bare model name the user configured.
-
-        In direct-provider mode:
-
-        - Azure: "azure/deployment-name"
-        - Anthropic: "claude-3.5-sonnet" (no prefix needed)
-        - Gemini: "gemini/gemini-1.5-pro" (optional)
-        """
-        if self.base_url:
-            # Proxy mode: force OpenAI-compatible routing (/chat/completions).
-            # LiteLLM sniffs provider from the model name: "claude-*" → Anthropic
-            # handler → /v1/messages appended to base_url (doubles any /v1 already
-            # in the URL). Prefixing with "openai/" forces the OpenAI handler.
-            # LiteLLM strips the outer "openai/" before forwarding, so the proxy
-            # receives the model name exactly as configured:
-            #   "claude-haiku-4-5"          → proxy gets "claude-haiku-4-5"
-            #   "anthropic/claude-3-sonnet" → proxy gets "anthropic/claude-3-sonnet"
-            #   "openai/gpt-4o"             → unchanged (already prefixed)
-            if not model.startswith("openai/"):
-                return f"openai/{model}"
-            return model
-        if provider == "azure":
-            if not model.startswith("azure/"):
-                return f"azure/{model}"
-            return model
-        if provider == "gemini":
-            if not model.startswith("gemini/") and not model.startswith("google/"):
-                return f"gemini/{model}"
-            return model
-        return model
 
     def _complete(self, params: dict[str, Any]):
         """Use client-scoped TLS and disable hidden provider retries."""
@@ -336,7 +318,7 @@ class LLMClient:
         if self._api_key:
             params["api_key"] = self._api_key
         if self.base_url:
-            # The "openai/" model prefix (see _format_model_for_litellm)
+            # The "openai/" model prefix (see litellm_route)
             # selects /chat/completions; no custom_llm_provider wanted.
             params["base_url"] = self.base_url
             return params
@@ -346,9 +328,7 @@ class LLMClient:
             if self._azure_api_version:
                 params["api_version"] = self._azure_api_version
         if self._explicit_provider:
-            params["custom_llm_provider"] = (
-                "meta_llama" if self.provider == "meta" else self.provider
-            )
+            params["custom_llm_provider"] = litellm_provider(self.raw_model, self.provider)
         return params
 
     def _cost(self, response: Any) -> float | None:

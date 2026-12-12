@@ -55,3 +55,35 @@ def check_static(alias: str, params: Mapping[str, Any]) -> None:
 def canonical(params: Mapping[str, Any]) -> str:
     """Stable serialization shared by validation and request identities."""
     return json.dumps(params, sort_keys=True, separators=(",", ":"), allow_nan=False)
+
+
+@cache
+def _check_route(model: str, provider: str, encoded: str) -> None:
+    import litellm
+    from litellm.utils import get_optional_params
+
+    params = json.loads(encoded)
+    supported = litellm.get_supported_openai_params(model=model, custom_llm_provider=provider)
+    unsupported = params.keys() - set(supported or ())
+    if unsupported:
+        raise ValueError(
+            f"{provider} route {model}: unsupported params: {', '.join(sorted(unsupported))}"
+        )
+    try:
+        get_optional_params(model=model, custom_llm_provider=provider, drop_params=False, **params)
+    except Exception:
+        # Provider exceptions can contain request data; report only route and names.
+        raise ValueError(
+            f"{provider} route {model}: invalid combination of params: {', '.join(sorted(params))}"
+        ) from None
+
+
+def check_route(model: str, provider: str, params: Mapping[str, Any], *, proxy: bool) -> None:
+    """Check individual names and their composition once per effective request profile."""
+    from .llm_client import litellm_provider, litellm_route
+
+    _check_route(
+        litellm_route(model, provider, proxy=proxy),
+        litellm_provider(model, provider, proxy=proxy),
+        canonical(params),
+    )

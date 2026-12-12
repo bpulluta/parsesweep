@@ -115,8 +115,13 @@ def _preflight(config_path: Path, domain: str | None = None) -> dict:
 
 
 def _identity(alias: str | None, models: dict, provider: str | None) -> dict:
-    model, provider, endpoint = model_identity(alias, models=models, provider=provider)
-    return {"model": model, "provider": provider, "endpoint": endpoint}
+    model, provider, endpoint, profile = model_identity(alias, models=models, provider=provider)
+    identity = {"model": model, "provider": provider, "endpoint": endpoint}
+    if profile is not None:
+        import json
+
+        identity["params"] = json.loads(profile)
+    return identity
 
 
 def _estimate(alias: str, pending: int, primary: dict, models: dict) -> str:

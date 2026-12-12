@@ -1335,6 +1335,18 @@ def test_validation_models_must_differ(tmp_path: Path):
         load_runtime_config_file(path)
 
 
+def test_validation_compares_profile_not_just_route(tmp_path):
+    models = {
+        alias: {"model": "gpt-6.2-sol", "params": {"reasoning_effort": effort}}
+        for alias, effort in (("primary", "max"), ("a", "medium"), ("b", "medium"))
+    }
+    load_runtime_config_file(_validation_config(tmp_path, {"models": ["a"]}, models=models))
+    with pytest.raises(RuntimeConfigError, match="'a' and 'b' resolve to the same model"):
+        load_runtime_config_file(
+            _validation_config(tmp_path, {"models": ["a", "b"]}, models=models)
+        )
+
+
 def test_validation_requires_csv_output(tmp_path: Path):
     path = _validation_config(tmp_path, {"models": ["a"]}, fmt="excel")
     load_runtime_config_file(path)  # schema checks wait for the validate stage

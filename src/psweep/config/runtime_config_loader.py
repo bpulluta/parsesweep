@@ -659,7 +659,12 @@ def _resolve_validation_section(cfg: dict[str, Any], config_path: Path) -> dict[
             raise RuntimeConfigError("validation.min_accuracy must be in (0, 1]")
         if not references:
             raise RuntimeConfigError("min_accuracy needs validation.references")
-    _check_validation_models(cfg, models, judge)
+    try:
+        _check_validation_models(cfg, models, judge)
+    except RuntimeConfigError:
+        raise
+    except ValueError as exc:
+        raise RuntimeConfigError(str(exc)) from exc
     paths = []
     for reference in references:
         path = config_relative_path(reference, config_path.parent)
