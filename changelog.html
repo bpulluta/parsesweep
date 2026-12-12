@@ -375,6 +375,21 @@
 and this project adheres to <a class="reference external" href="https://semver.org/spec/v2.0.0.html">Semantic Versioning</a>.</p>
 <section id="unreleased">
 <h2><a class="reference external" href="https://github.com/bpulluta/parsesweep/compare/v2.0.1...HEAD">Unreleased</a><a class="headerlink" href="#unreleased" title="Link to this heading">¶</a></h2>
+<section id="removed-legacy-readers-and-deprecation-notices">
+<h3>Removed (legacy readers and deprecation notices)<a class="headerlink" href="#removed-legacy-readers-and-deprecation-notices" title="Link to this heading">¶</a></h3>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">psweep</span> <span class="pre">check-schema</span></code> no longer reports <code class="docutils literal notranslate"><span class="pre">$metadata.compilation.deduplication</span></code>
+or <code class="docutils literal notranslate"><span class="pre">$metadata.compilation.value_typing</span></code> as deprecated. No runtime code reads
+either key; deduplication lives in <code class="docutils literal notranslate"><span class="pre">$metadata.identity.deduplication</span></code> and
+vocabularies in <code class="docutils literal notranslate"><span class="pre">properties[*].enum</span></code>.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">run_accounting.json</span></code> extraction accounting for a standalone directory
+without run manifests (<code class="docutils literal notranslate"><span class="pre">historical_unverified</span></code>) no longer emits
+<code class="docutils literal notranslate"><span class="pre">merged_conflict_fields</span></code> or <code class="docutils literal notranslate"><span class="pre">avg_input_chars</span></code>. They came from a record <code class="docutils literal notranslate"><span class="pre">notes</span></code>
+marker and <code class="docutils literal notranslate"><span class="pre">processing_metrics.input_chars</span></code>, which no extraction ever wrote and
+the extraction record contract does not allow. No cache or re-extraction
+impact.</p></li>
+</ul>
+</section>
 <section id="changed-an-unreadable-page-chosen-by-automatic-page-targeting-no-longer-blocks-reuse">
 <h3>Changed (an unreadable page chosen by automatic page targeting no longer blocks reuse)<a class="headerlink" href="#changed-an-unreadable-page-chosen-by-automatic-page-targeting-no-longer-blocks-reuse" title="Link to this heading">¶</a></h3>
 <ul class="simple">
@@ -1689,6 +1704,7 @@ CLI, YAML config, and JSON-schema-driven extraction.</p>
             <ul>
 <li><a class="reference internal" href="#">Changelog</a><ul>
 <li><a class="reference internal" href="#unreleased">Unreleased</a><ul>
+<li><a class="reference internal" href="#removed-legacy-readers-and-deprecation-notices">Removed (legacy readers and deprecation notices)</a></li>
 <li><a class="reference internal" href="#changed-an-unreadable-page-chosen-by-automatic-page-targeting-no-longer-blocks-reuse">Changed (an unreadable page chosen by automatic page targeting no longer blocks reuse)</a></li>
 <li><a class="reference internal" href="#fixed-page-locator-empty-or-non-json-answers-get-one-feedback-generation">Fixed (page-locator empty or non-JSON answers get one feedback generation)</a></li>
 <li><a class="reference internal" href="#fixed-unpriced-models-are-no-longer-metered-as-free">Fixed (unpriced models are no longer metered as free)</a></li>
