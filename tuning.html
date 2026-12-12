@@ -380,8 +380,11 @@ addresses it; defaults and exact rules are in the
 <li><p><strong>Start minimal.</strong> Copy <code class="docutils literal notranslate"><span class="pre">config/TEMPLATE.yaml</span></code> (search and review) or
 <code class="docutils literal notranslate"><span class="pre">config/example/</span></code> (known URLs). Set the required keys and run
 <code class="docutils literal notranslate"><span class="pre">psweep</span> <span class="pre">run</span> <span class="pre">--config</span> <span class="pre">…</span> <span class="pre">--validate-config</span></code>.</p></li>
-<li><p><strong>Run a slice:</strong> <code class="docutils literal notranslate"><span class="pre">psweep</span> <span class="pre">run</span> <span class="pre">--config</span> <span class="pre">…</span> <span class="pre">-n</span> <span class="pre">3</span></code>. Re-runs of the same slice are
-cheap: searches and grades are cached, and unchanged documents are reused.</p></li>
+<li><p><strong>Run a slice:</strong> <code class="docutils literal notranslate"><span class="pre">psweep</span> <span class="pre">run</span> <span class="pre">--config</span> <span class="pre">…</span> <span class="pre">-n</span> <span class="pre">3</span></code>, then
+<code class="docutils literal notranslate"><span class="pre">psweep</span> <span class="pre">validate</span> <span class="pre">--config</span> <span class="pre">…</span></code>: a <code class="docutils literal notranslate"><span class="pre">-n</span></code> run skips validation, and validate
+reports stale while other targets’ curated documents await extraction.
+Re-runs of the slice are cheap: searches and grades are cached, and
+unchanged documents are reused, also by the full run.</p></li>
 <li><p><strong>Measure:</strong></p>
 <ul class="simple">
 <li><p>cost per stage in <code class="docutils literal notranslate"><span class="pre">compiled/run_accounting.json</span></code>,</p></li>

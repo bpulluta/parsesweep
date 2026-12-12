@@ -28,6 +28,7 @@ Functions
 
    psweep.discovery.targets.identify_target
    psweep.discovery.targets.iter_targets
+   psweep.discovery.targets.limited_target_ids
    psweep.discovery.targets.render_target_template
    psweep.discovery.targets.resolve_targets_spec
    psweep.discovery.targets.subject_phrase_index
@@ -55,6 +56,13 @@ Module Contents
 .. py:function:: iter_targets(spec: TargetSpec, limit: int | None = None) -> collections.abc.Iterator[dict[str, Any]]
 
    Yield normalized target rows, stopping after ``limit`` rows.
+
+
+.. py:function:: limited_target_ids(spec: TargetSpec | None, limit: int, partition_by: collections.abc.Sequence[str] | None) -> frozenset[str]
+
+   Stable ids of the first ``limit`` targets: the scope of a ``--target-limit`` pilot.
+
+   Streams only ``limit`` rows; the ids are the ones discovery stores in provenance.
 
 
 .. py:function:: render_target_template(template: str, target: collections.abc.Mapping[str, Any]) -> str

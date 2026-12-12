@@ -375,6 +375,27 @@
 and this project adheres to <a class="reference external" href="https://semver.org/spec/v2.0.0.html">Semantic Versioning</a>.</p>
 <section id="unreleased">
 <h2><a class="reference external" href="https://github.com/bpulluta/parsesweep/compare/v2.0.1...HEAD">Unreleased</a><a class="headerlink" href="#unreleased" title="Link to this heading">¶</a></h2>
+<section id="fixed-run-target-limit-pilots-share-extraction-with-full-runs">
+<h3>Fixed (run –target-limit pilots share extraction with full runs)<a class="headerlink" href="#fixed-run-target-limit-pilots-share-extraction-with-full-runs" title="Link to this heading">¶</a></h3>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">run</span> <span class="pre">--target-limit/-n</span> <span class="pre">N</span></code> extracts the first N targets’ documents and shared
+sources from the consolidated curated set instead of the per-run
+<code class="docutils literal notranslate"><span class="pre">discovered/latest/curated</span></code> snapshot. Pilot records carry full-run
+fingerprints, so a later full run reuses them and <code class="docutils literal notranslate"><span class="pre">validate</span></code> no longer
+reports them as stale. Curated files without discovery provenance wait for a
+full run.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">extract</span> <span class="pre">--target-limit</span> <span class="pre">N</span></code> applies the same scope on its own.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">run</span> <span class="pre">-n</span></code> skips validation, which grades every target; the Run Plan says so.
+Run <code class="docutils literal notranslate"><span class="pre">psweep</span> <span class="pre">validate</span></code> afterwards.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">--target-limit</span></code> fails config validation without <code class="docutils literal notranslate"><span class="pre">discovery.targets</span></code> (it was
+silently ignored for <code class="docutils literal notranslate"><span class="pre">sources</span></code>), with <code class="docutils literal notranslate"><span class="pre">--fresh</span></code> (which resets every target,
+not only the first N), and on <code class="docutils literal notranslate"><span class="pre">run</span> <span class="pre">--skip-discover</span> <span class="pre">--skip-extract</span></code>.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">run</span></code> reports <code class="docutils literal notranslate"><span class="pre">Documents</span> <span class="pre">found</span></code> from the consolidated curated set.</p></li>
+<li><p>Cache impact: none for domains never piloted. Records extracted by an earlier
+<code class="docutils literal notranslate"><span class="pre">run</span> <span class="pre">-n</span></code> were fingerprinted against the snapshot path and re-extract once
+(paid). No review, search or <code class="docutils literal notranslate"><span class="pre">INSPECTOR_VERSION</span></code> change.</p></li>
+</ul>
+</section>
 <section id="added-per-alias-llm-request-params">
 <h3>Added (per-alias LLM request params)<a class="headerlink" href="#added-per-alias-llm-request-params" title="Link to this heading">¶</a></h3>
 <ul class="simple">
@@ -1566,6 +1587,7 @@ CLI, YAML config, and JSON-schema-driven extraction.</p>
             <ul>
 <li><a class="reference internal" href="#">Changelog</a><ul>
 <li><a class="reference internal" href="#unreleased">Unreleased</a><ul>
+<li><a class="reference internal" href="#fixed-run-target-limit-pilots-share-extraction-with-full-runs">Fixed (run –target-limit pilots share extraction with full runs)</a></li>
 <li><a class="reference internal" href="#added-per-alias-llm-request-params">Added (per-alias LLM request params)</a></li>
 <li><a class="reference internal" href="#fixed-crawl-chrome-and-fragment-links-malformed-links-targeting-hold-reasons">Fixed (crawl chrome and fragment links, malformed links, targeting hold reasons)</a></li>
 <li><a class="reference internal" href="#fixed-search-redirects-crawl-cap-ranking-malformed-review-grades-line-numbered-quotes">Fixed (search redirects, crawl cap ranking, malformed review grades, line-numbered quotes)</a></li>

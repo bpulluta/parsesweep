@@ -131,7 +131,14 @@ produce it, and none of `urls`, `query` or `aliases` may be named in
 A target's identity is its `partition_by` values (every metadata column when
 `partition_by` is unset). Identity names the target in checkpoints, review
 prompts and curated ownership, so it must be unique: duplicate rows fail with
-both row locations. `--target-limit/-n N` runs only the first N targets.
+both row locations. `--target-limit/-n N` pilots the first N targets:
+`discover` searches only them, and `extract` extracts only their documents and
+shared sources from the consolidated curated set, with the fingerprints a full
+run uses, so the full run reuses them. Curated files without discovery
+provenance wait for a full run. `run -n` compiles the whole domain and skips
+validation, which grades every target; run `psweep validate` afterwards. `-n`
+needs `targets` and cannot be combined with `--fresh`, which resets every
+target.
 
 ```yaml
 discovery:

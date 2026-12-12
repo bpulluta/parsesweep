@@ -629,7 +629,14 @@ produce it, and none of <code class="docutils literal notranslate"><span class="
 <p>A target’s identity is its <code class="docutils literal notranslate"><span class="pre">partition_by</span></code> values (every metadata column when
 <code class="docutils literal notranslate"><span class="pre">partition_by</span></code> is unset). Identity names the target in checkpoints, review
 prompts and curated ownership, so it must be unique: duplicate rows fail with
-both row locations. <code class="docutils literal notranslate"><span class="pre">--target-limit/-n</span> <span class="pre">N</span></code> runs only the first N targets.</p>
+both row locations. <code class="docutils literal notranslate"><span class="pre">--target-limit/-n</span> <span class="pre">N</span></code> pilots the first N targets:
+<code class="docutils literal notranslate"><span class="pre">discover</span></code> searches only them, and <code class="docutils literal notranslate"><span class="pre">extract</span></code> extracts only their documents and
+shared sources from the consolidated curated set, with the fingerprints a full
+run uses, so the full run reuses them. Curated files without discovery
+provenance wait for a full run. <code class="docutils literal notranslate"><span class="pre">run</span> <span class="pre">-n</span></code> compiles the whole domain and skips
+validation, which grades every target; run <code class="docutils literal notranslate"><span class="pre">psweep</span> <span class="pre">validate</span></code> afterwards. <code class="docutils literal notranslate"><span class="pre">-n</span></code>
+needs <code class="docutils literal notranslate"><span class="pre">targets</span></code> and cannot be combined with <code class="docutils literal notranslate"><span class="pre">--fresh</span></code>, which resets every
+target.</p>
 <div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">discovery</span><span class="p">:</span>
 <span class="w">  </span><span class="nt">targets</span><span class="p">:</span>
 <span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">jurisdiction</span><span class="p">:</span><span class="w"> </span><span class="nv">Chaffee County</span><span class="p p-Indicator">,</span><span class="nt"> state</span><span class="p">:</span><span class="w"> </span><span class="nv">CO</span><span class="p p-Indicator">,</span>

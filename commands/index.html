@@ -380,9 +380,9 @@ their <strong>defaults shown here always match runtime behavior</strong>.</p>
 validator uses.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">--validate-config</span></code> — check the config offline and exit.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">-n</span></code> — on <code class="docutils literal notranslate"><span class="pre">run</span></code> and <code class="docutils literal notranslate"><span class="pre">discover</span></code> (<code class="docutils literal notranslate"><span class="pre">--target-limit</span></code>), only the first N targets
-(pilot runs);
-<code class="docutils literal notranslate"><span class="pre">run</span></code> then extracts only those targets’ documents. On <code class="docutils literal notranslate"><span class="pre">extract</span></code> (<code class="docutils literal notranslate"><span class="pre">--limit</span></code>),
-only the first N pending files.</p></li>
+(pilot runs; see <a class="reference internal" href="../config-reference.html#inputs"><span class="std std-ref">Inputs</span></a>). On <code class="docutils literal notranslate"><span class="pre">extract</span></code>,
+<code class="docutils literal notranslate"><span class="pre">-n</span></code> (<code class="docutils literal notranslate"><span class="pre">--limit</span></code>) is the first N pending files and <code class="docutils literal notranslate"><span class="pre">--target-limit</span></code> is the
+pilot scope.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">--fresh</span></code> — ignore reusable earlier work for that stage; on <code class="docutils literal notranslate"><span class="pre">run</span></code>, for every
 stage.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">--quiet</span></code>, <code class="docutils literal notranslate"><span class="pre">--verbose</span></code>, <code class="docutils literal notranslate"><span class="pre">--debug</span></code> — minimal, detailed or diagnostic output;
@@ -800,6 +800,7 @@ run <code class="docutils literal notranslate"><span class="pre">psweep</span> <
 <section id="id2">
 <h4>Examples<a class="headerlink" href="#id2" title="Link to this heading">¶</a></h4>
 <div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">psweep</span> <span class="n">extract</span> <span class="o">--</span><span class="n">config</span> <span class="n">config</span><span class="o">/</span><span class="n">my_domain</span><span class="o">/</span><span class="n">run</span><span class="o">.</span><span class="n">yaml</span> <span class="o">--</span><span class="n">fresh</span>
+<span class="n">psweep</span> <span class="n">extract</span> <span class="o">--</span><span class="n">config</span> <span class="n">config</span><span class="o">/</span><span class="n">my_domain</span><span class="o">/</span><span class="n">run</span><span class="o">.</span><span class="n">yaml</span> <span class="o">--</span><span class="n">target</span><span class="o">-</span><span class="n">limit</span> <span class="mi">3</span>
 <span class="n">psweep</span> <span class="n">extract</span> <span class="n">docs</span><span class="o">/</span> <span class="o">--</span><span class="n">schema</span> <span class="n">config</span><span class="o">/</span><span class="n">my_domain</span><span class="o">/</span><span class="n">schema</span><span class="o">.</span><span class="n">json</span>
 <span class="n">psweep</span> <span class="n">extract</span> <span class="n">docs</span><span class="o">/</span> <span class="o">--</span><span class="n">schema</span> <span class="n">s</span><span class="o">.</span><span class="n">json</span> <span class="o">--</span><span class="n">model</span> <span class="n">gpt</span><span class="o">-</span><span class="mi">4</span><span class="n">o</span> <span class="o">--</span><span class="n">provider</span> <span class="n">azure</span>
 </pre></div>
@@ -863,6 +864,12 @@ run <code class="docutils literal notranslate"><span class="pre">psweep</span> <
 <dt class="sig sig-object std" id="cmdoption-psweep-extract-n">
 <span id="cmdoption-psweep-extract-limit"></span><span class="sig-name descname"><span class="pre">-n</span></span><span class="sig-prename descclassname"></span><span class="sig-prename descclassname"><span class="pre">,</span> </span><span class="sig-name descname"><span class="pre">--limit</span></span><span class="sig-prename descclassname"> <span class="pre">&lt;limit&gt;</span></span><a class="headerlink" href="#cmdoption-psweep-extract-n" title="Link to this definition">¶</a></dt>
 <dd><p>Process only first N pending files</p>
+</dd></dl>
+
+<dl class="std option">
+<dt class="sig sig-object std" id="cmdoption-psweep-extract-target-limit">
+<span class="sig-name descname"><span class="pre">--target-limit</span></span><span class="sig-prename descclassname"> <span class="pre">&lt;target_limit&gt;</span></span><a class="headerlink" href="#cmdoption-psweep-extract-target-limit" title="Link to this definition">¶</a></dt>
+<dd><p>Use only the first N targets (pilot runs).</p>
 </dd></dl>
 
 <dl class="std option">
@@ -1110,7 +1117,7 @@ asks for confirmation before proceeding. Use –fresh to
 ignore all previous work and start fresh.</p>
 <dl class="simple">
 <dt>Usage:</dt><dd><p>psweep run –config config/my_domain/run.yaml
-psweep run –config config/my_domain/run.yaml –target-limit 3 –fresh –yes</p>
+psweep run –config config/my_domain/run.yaml –target-limit 3 –yes</p>
 </dd>
 <dt>Adding new targets:</dt><dd><ol class="arabic simple">
 <li><p>Add rows to the targets file named by discovery.targets</p></li>
