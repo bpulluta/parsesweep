@@ -28,6 +28,7 @@ from psweep.extraction.document_utils import (
     write_text_cache,
 )
 from psweep.utils.file_io import atomic_write, atomic_json, publication_lock, PublicationLockError
+from psweep.utils.file_io import artifact_sha256 as file_sha256
 
 from psweep.utils.retry import is_retryable, compute_backoff
 from .constants import DEFAULT_PDF_SCREENING
@@ -989,11 +990,7 @@ def artifact_sha256(path: Path) -> str:
     if Path(path).is_symlink():
         msg = f"Checkpoint artifact is a symlink: {path}"
         raise PublicationError(msg)
-    digest = hashlib.sha256()
-    with Path(path).open("rb") as handle:
-        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
+    return file_sha256(path)
 
 
 _ArtifactDigestKey = tuple[Path, int, int, int, int, int]
