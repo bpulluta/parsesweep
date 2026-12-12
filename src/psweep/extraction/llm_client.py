@@ -16,6 +16,7 @@ import os
 import re
 import threading
 import time
+from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any
 
@@ -123,6 +124,7 @@ class LLMClient:
         base_url: str | None = None,
         timeout: int | None = None,
         reasoning_models: list[str] | None = None,
+        params: dict[str, Any] | None = None,
     ):
         """
         Initialize LLM client.
@@ -166,6 +168,7 @@ class LLMClient:
                 "or set LLM_MODEL / AZURE_OPENAI_MODEL / OPENAI_MODEL in your .env file."
             )
         self.raw_model = model  # Keep original for cost tracking
+        self.params = deepcopy(params)
         self.base_url = base_url
         require_model_endpoint(base_url)
         self.ssl_verify = resolve_tls_verification("PSWEEP_SSL_VERIFY")
@@ -202,7 +205,6 @@ class LLMClient:
         self.model = litellm_route(model, self.provider, proxy=bool(base_url))
 
         # Configure LiteLLM
-        litellm.drop_params = True  # Drop unsupported params
         litellm.suppress_debug_info = True
         litellm.set_verbose = False
         litellm.turn_off_message_logging = True
@@ -239,7 +241,7 @@ class LLMClient:
         logging.getLogger("openai").setLevel(logging.WARNING)
         request = dict(params)
         request["model"] = request["model"].removeprefix("openai/")
-        for key in ("base_url", "api_key", "timeout", "ssl_verify"):
+        for key in ("base_url", "api_key", "timeout", "ssl_verify", "drop_params"):
             request.pop(key, None)
         with httpx.Client(
             verify=self._tls_context,
@@ -356,6 +358,7 @@ class LLMClient:
         *,
         before_request=None,
         admit: bool = False,
+        defaults: dict[str, Any] | None = None,
         **params: Any,
     ) -> Completion:
         """Send one chat request and account for it.
@@ -378,7 +381,13 @@ class LLMClient:
             params = {**params, "max_tokens": output_cap}
         if before_request is not None:
             before_request()
-        request = {**self._route(), "messages": messages, **params}
+        request = {
+            **params,
+            **(self.params or defaults or {}),
+            **self._route(),
+            "messages": messages,
+            "drop_params": not self.params,
+        }
         # Split from content parsing so the two failure modes produce distinct
         # error messages: proxy/network errors vs model returned non-JSON text.
         self._count(calls=1)
@@ -413,7 +422,7 @@ class LLMClient:
             # Retry once without temperature when the provider explicitly says the
             # parameter is deprecated/unsupported.
             self._count(unknown_cost_calls=1)
-            if not self._should_retry_without_temperature(e, request):
+            if self.params or not self._should_retry_without_temperature(e, request):
                 # Not logger.exception: the traceback would carry unsanitized provider text.
                 logger.error(  # noqa: TRY400
                     "LLM request failed (provider=%s, model=%s)", self.provider, self.model
@@ -530,12 +539,11 @@ class LLMClient:
             {"role": "user", "content": user_prompt},
         ]
 
-        # Reasoning models reject a non-default temperature; JSON mode stays on
-        # for every model (LiteLLM's drop_params removes it where unsupported).
+        # Only unprofiled, non-reasoning models get the implicit temperature.
         is_reasoning_model = any(x in self.model.lower() for x in self.reasoning_model_markers)
         params: dict[str, Any] = {"response_format": self._response_format(schema)}
         if not is_reasoning_model:
-            params["temperature"] = 0
+            params["defaults"] = {"temperature": 0}
         # Azure's json_object mode requires the word JSON in the messages.
         all_content = " ".join(m["content"] for m in messages if isinstance(m["content"], str))
         if "json" not in all_content.lower():

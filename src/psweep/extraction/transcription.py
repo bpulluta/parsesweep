@@ -223,8 +223,7 @@ class Transcriber:
             try:
                 reply = client.complete(
                     [{"role": "user", "content": content}],
-                    temperature=0,
-                    reasoning_effort="none",
+                    defaults={"temperature": 0, "reasoning_effort": "none"},
                 )
             except ExtractionError as exc:
                 error = TranscriptionError(str(exc))
