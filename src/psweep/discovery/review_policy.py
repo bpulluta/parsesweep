@@ -8,15 +8,12 @@ from typing import Any
 
 from .targets import TARGET_INPUT_FIELDS, render_target_template
 
-_UNSET = object()
-
 
 def validate_review_policy(
     context_fields: list[str] | None,
     coverage: dict[str, str] | None,
     *,
     prefer_newest: object = False,
-    coverage_goal: object = _UNSET,
 ) -> None:
     """Check metadata hints, coverage labels and selection mode before provider setup."""
     if type(prefer_newest) is not bool:
@@ -43,14 +40,6 @@ def validate_review_policy(
         )
     ):
         raise ValueError("coverage must map simple labels to nonempty descriptions")
-    if coverage_goal is not _UNSET and (
-        isinstance(coverage_goal, bool)
-        or not isinstance(coverage_goal, (int, float))
-        or not 0 < coverage_goal <= 1
-    ):
-        raise ValueError("coverage_goal must be a finite number > 0 and <= 1")
-    if coverage_goal is not _UNSET and not coverage:
-        raise ValueError("coverage_goal requires nonempty coverage")
 
 
 def render_review_scope(

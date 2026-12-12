@@ -87,28 +87,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   OCR caches, non-PDF fingerprints, review prompts and validation rules
   are unchanged.
 
-### Added (coverage-goal recovery and read-only operator view)
-- Discovery can opt into `document_review.coverage_goal` to stop one bounded
-  fallback stage once enough configured, verified primary-source labels are
-  selected. The goal changes recovery scheduling only; `keep_top` remains the
-  selection cap, missing labels stay visible and the default behavior is
-  unchanged. The setting changes the discovery completion fingerprint, so an
-  opted-in run can reacquire sources; unchanged grading inputs still reuse raw
-  review grades, with no prompt, review-cache-key or extraction-fingerprint
-  change.
-- Human `discover` and `curate` output now includes a read-only projection of
-  effective published sources, verified field quotes, coverage gaps and
-  outstanding exceptions, including pathless failures. Every failed, held,
-  unverifiable or unreadable record and every manual keep or reject is listed
-  individually with its original-byte availability and an audit pointer: its
-  `review.csv` row (`relative_path`) or, when it has no editable row, its
-  `manifest downloads[i]` entry. Pending targets are listed even when the run
-  stored no coverage contract. The editable `review.csv` remains the only
-  decision ledger; quiet output and publication/retention behavior are
-  unchanged, and the view is display-only, with no cache or fingerprint impact.
-  The view links to the full manifest and index and can be filtered with
-  `--view-target`, `--view-field` or `--view-source`.
-
 ### Fixed (run --target-limit pilots share extraction with full runs)
 - `run --target-limit/-n N` extracts the first N targets' documents and shared
   sources from the consolidated curated set instead of the per-run

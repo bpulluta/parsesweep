@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
-from fractions import Fraction
 
 from psweep.utils.retry import is_retryable
 
@@ -77,34 +76,19 @@ def covered_labels(records: Iterable[Mapping]) -> set[str]:
     return labels
 
 
-def coverage_goal_met(labels: Iterable[str], coverage: Mapping[str, str], goal: float) -> bool:
-    """Compare distinct covered configured labels to a decimal-rational goal."""
-    required = set(coverage)
-    if not required:
-        raise ValueError("coverage_goal requires nonempty coverage")
-    fraction = Fraction(str(goal))
-    return len(required.intersection(labels)) * fraction.denominator >= (
-        fraction.numerator * len(required)
-    )
-
-
 def target_has_sufficient_evidence(
     records: Iterable[Mapping],
     *,
     keep_top: int,
     coverage: Mapping[str, str] | None = None,
-    coverage_goal: float | None = None,
 ) -> bool:
     """Check if a target has met its sufficiency requirements.
 
-    Without a coverage goal, preserve the legacy source-count and all-label
-    requirement. A configured goal replaces that requirement for recovery only.
+    A target is considered sufficient when:
+    - It has collected at least `keep_top` accepted documents, AND
+    - If coverage is specified, all required labels have been covered.
     """
     records_list = list(records)
-    if coverage_goal is not None:
-        if not coverage:
-            raise ValueError("coverage_goal requires nonempty coverage")
-        return coverage_goal_met(covered_labels(records_list), coverage, coverage_goal)
     if distinct_accepted_count(records_list) < keep_top:
         return False
     return not (coverage and set(coverage) - covered_labels(records_list))
@@ -118,7 +102,6 @@ def eligible_targets(
     partition_by: list[str] | None,
     incomplete_keys: set[str],
     coverage: Mapping[str, str] | None = None,
-    coverage_goal: float | None = None,
 ) -> list[dict[str, object]]:
     """Schedule weak targets only after all initial work has a final outcome."""
     by_target: dict[str, list[dict[str, object]]] = defaultdict(list)
@@ -130,12 +113,7 @@ def eligible_targets(
         outcomes = by_target[key]
         if key in incomplete_keys or any(is_retryable(record) for record in outcomes):
             continue
-        if not target_has_sufficient_evidence(
-            outcomes,
-            keep_top=keep_top,
-            coverage=coverage,
-            coverage_goal=coverage_goal,
-        ):
+        if not target_has_sufficient_evidence(outcomes, keep_top=keep_top, coverage=coverage):
             eligible.append(target)
     return eligible
 

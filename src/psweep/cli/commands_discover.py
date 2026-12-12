@@ -22,7 +22,6 @@ from psweep.discovery import DiscoveryEngine, DiscoveryRequest
 from psweep.discovery.models import discovery_exit_code
 from psweep.discovery.eligibility import eligibility_held
 from psweep.discovery.request_inputs import discovery_request_fields
-from psweep.cli.operator_view import render_operator_view
 
 
 @click.command()
@@ -81,11 +80,6 @@ from psweep.cli.operator_view import render_operator_view
 @click.option("--quiet", "-q", is_flag=True, help="Minimal output")
 @click.option("--verbose", "-v", is_flag=True, help="Detailed output")
 @click.option("--debug", is_flag=True, help="Debug output with diagnostic context")
-@click.option("--view-target", default=None, help="Filter the post-run operator view by target")
-@click.option("--view-field", default=None, help="Filter the post-run operator view by field ID")
-@click.option(
-    "--view-source", default=None, help="Filter the post-run operator view by URL or path"
-)
 def discover(
     config_path: str | None,
     show_effective_config: bool,
@@ -99,9 +93,6 @@ def discover(
     quiet: bool,
     verbose: bool,
     debug: bool,
-    view_target: str | None,
-    view_field: str | None,
-    view_source: str | None,
 ):
     """Discover and download source documents.
 
@@ -295,20 +286,6 @@ def discover(
         },
         title="Discovery Summary",
     )
-
-    if not request.dry_run:
-        try:
-            operator_view = render_operator_view(
-                result.manifest_path,
-                target=view_target,
-                field=view_field,
-                source=view_source,
-            )
-        except (OSError, ValueError, TypeError) as exc:
-            view.warning("Read-only operator view unavailable", str(exc))
-        else:
-            click.echo()
-            click.echo(operator_view)
 
     view.notes(notes, title="Discovery Notes")
 
