@@ -27,7 +27,7 @@ extraction:
   # pages:                            # large PDFs: send only the relevant pages
   #   auto_locate:
   #     section_description: "the installation instructions"
-  #     model: secondary              # must differ from extraction.model
+  #     model: secondary              # required; any alias, never inherited
 compilation:
   output:
     default_format: csv               # csv scales; both adds .xlsx (built-in default)

@@ -52,7 +52,7 @@ def _planned_model_routes(
         routes["Extract"] = resolve_llm_kwargs(
             extraction.get("model"), models=models, provider=provider
         )
-        locator = _extraction_locator_config(extraction, routes["Extract"])
+        locator = _extraction_locator_config(extraction)
         if locator:
             routes["Locator"] = locator
         if transcription := extraction.get("transcription_model"):

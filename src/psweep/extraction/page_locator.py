@@ -161,7 +161,6 @@ class _BaseLocator:
         *,
         model: str | None = None,
         models: dict[str, Any] | None = None,
-        default_model: str | None = None,
         llm_config: dict | None = None,
         trigger_chars: int = DEFAULT_PAGE_TRIGGER_CHARS,
         keywords: list[str] | None = None,
@@ -172,7 +171,6 @@ class _BaseLocator:
         self._description = section_description
         self._model = model
         self._models = models
-        self._default_model = default_model
         self._llm_config = llm_config
         self.trigger_chars = int(trigger_chars)
         self._snippet_chars = max(120, int(snippet_chars))
@@ -276,10 +274,7 @@ class _BaseLocator:
             from .llm_factory import build_llm_client
 
             kwargs = resolve_llm_kwargs(
-                self._model,
-                models=self._models,
-                default_model=self._default_model,
-                llm_config=self._llm_config,
+                self._model, models=self._models, llm_config=self._llm_config
             )
             if not kwargs.get("api_key") or (
                 kwargs["provider"] == "azure"
@@ -288,10 +283,7 @@ class _BaseLocator:
             ):
                 raise APIKeyError
             self._client = build_llm_client(
-                self._model,
-                models=self._models,
-                default_model=self._default_model,
-                llm_config=self._llm_config,
+                self._model, models=self._models, llm_config=self._llm_config
             )
         return self._client
 
@@ -312,12 +304,7 @@ class _BaseLocator:
         return [i for i, score in enumerate(scores) if score >= threshold]
 
     def _fingerprint(self) -> str:
-        resolved = resolve_llm_kwargs(
-            self._model,
-            models=self._models,
-            default_model=self._default_model,
-            llm_config=self._llm_config,
-        )
+        resolved = resolve_llm_kwargs(self._model, models=self._models, llm_config=self._llm_config)
         settings = {
             "locator": type(self).__name__,
             "behavior_version": LOCATOR_BEHAVIOR_VERSION,
@@ -381,7 +368,6 @@ class PageLocator(_BaseLocator):
         *,
         model: str | None = None,
         models: dict[str, Any] | None = None,
-        default_model: str | None = None,
         llm_config: dict | None = None,
         trigger_chars: int = DEFAULT_PAGE_TRIGGER_CHARS,
         max_selected_pages: int = DEFAULT_MAX_SELECTED_PAGES,
@@ -395,7 +381,6 @@ class PageLocator(_BaseLocator):
             section_description,
             model=model,
             models=models,
-            default_model=default_model,
             llm_config=llm_config,
             trigger_chars=trigger_chars,
             keywords=keywords,

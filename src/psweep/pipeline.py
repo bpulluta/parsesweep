@@ -690,7 +690,7 @@ def _targeting_trigger(inputs: dict) -> int:
     return min(configured, inputs.get("max_context", DEFAULT_MAX_CONTEXT))
 
 
-def _extraction_locator_config(inputs: dict, llm: dict) -> dict | None:
+def _extraction_locator_config(inputs: dict) -> dict | None:
     """Validate targeting policy and resolve locator routing."""
     targeting = inputs.get("page_targeting") or {}
     keywords = targeting.get("keywords")
@@ -711,10 +711,7 @@ def _extraction_locator_config(inputs: dict, llm: dict) -> dict | None:
         )
         raise ValueError(message)
     return resolve_llm_kwargs(
-        targeting["model"],
-        models=inputs.get("models"),
-        default_model=llm["model"],
-        llm_config=inputs.get("llm_config"),
+        targeting["model"], models=inputs.get("models"), llm_config=inputs.get("llm_config")
     )
 
 
@@ -764,7 +761,7 @@ def _prepare_extraction(
         provider=inputs.get("provider"),
         llm_config=inputs.get("llm_config"),
     )
-    locator = _extraction_locator_config(inputs, llm)
+    locator = _extraction_locator_config(inputs)
     subject_phrases = _subject_phrase_map(inputs)
     transcriber = transcription.build_transcriber(inputs)
     context = build_source_context_map(Path(inputs["path"]).resolve())
@@ -1250,7 +1247,7 @@ def _extract_one_document(
 
 def _target_extraction_inputs(plan: dict):
     """Build lazy document targeting with worker-local clients and mutable hints."""
-    inputs, llm = plan["inputs"], plan["llm"]
+    inputs = plan["inputs"]
     plan["targeting_incomplete"] = {}
     plan["targeting_omitted"] = {}
     ranges, sections, locator_clients = dict(plan["ranges"]), {}, []
@@ -1277,7 +1274,6 @@ def _target_extraction_inputs(plan: dict):
             options = {
                 "model": targeting["model"],
                 "models": inputs.get("models"),
-                "default_model": llm["model"],
                 "llm_config": inputs.get("llm_config"),
                 "keywords": targeting.get("keywords"),
                 "trigger_chars": _targeting_trigger(inputs),

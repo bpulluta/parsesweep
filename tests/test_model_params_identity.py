@@ -1,4 +1,4 @@
-"""Compatibility contract for every cached consumer of a model alias."""
+"""Cache identities of every model-alias consumer: stable without params, scoped with them."""
 
 from pathlib import Path
 from types import SimpleNamespace

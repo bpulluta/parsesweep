@@ -71,9 +71,9 @@ def test_profiled_proxy_route_and_identity(monkeypatch):
     models = {
         "p": {"model": "gpt-6.2-sol", "params": {"reasoning_effort": "max"}},
         "s": {"model": "gpt-6.2-sol", "params": {"reasoning_effort": "medium"}},
-        "legacy": "gpt-6.2-sol",
+        "plain": "gpt-6.2-sol",
     }
-    assert "params" not in llm_factory.resolve_llm_kwargs("legacy", models=models)
+    assert "params" not in llm_factory.resolve_llm_kwargs("plain", models=models)
     assert llm_factory.resolve_llm_kwargs("s", models=models)["params"] == models["s"]["params"]
     assert llm_factory.model_identity("p", models=models) != llm_factory.model_identity(
         "s", models=models
