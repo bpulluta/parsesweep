@@ -375,6 +375,17 @@
 and this project adheres to <a class="reference external" href="https://semver.org/spec/v2.0.0.html">Semantic Versioning</a>.</p>
 <section id="unreleased">
 <h2><a class="reference external" href="https://github.com/bpulluta/parsesweep/compare/v2.0.1...HEAD">Unreleased</a><a class="headerlink" href="#unreleased" title="Link to this heading">¶</a></h2>
+<section id="fixed-run-accounting-includes-unpriced-discovery-calls">
+<h3>Fixed (run accounting includes unpriced discovery calls)<a class="headerlink" href="#fixed-run-accounting-includes-unpriced-discovery-calls" title="Link to this heading">¶</a></h3>
+<ul class="simple">
+<li><p>Discovery document-review calls with unknown provider pricing were already
+recorded in the discovery manifest, but were omitted from the run-wide
+<code class="docutils literal notranslate"><span class="pre">unknown_cost_calls</span></code> total and cost-scope label. Run accounting now includes
+those calls in the discovery aggregate and summary. Reported known cost is
+unchanged.</p></li>
+<li><p>Cache impact: none. Cost is not part of any fingerprint or cache key.</p></li>
+</ul>
+</section>
 <section id="removed-legacy-readers-and-deprecation-notices">
 <h3>Removed (legacy readers and deprecation notices)<a class="headerlink" href="#removed-legacy-readers-and-deprecation-notices" title="Link to this heading">¶</a></h3>
 <ul class="simple">
@@ -1704,6 +1715,7 @@ CLI, YAML config, and JSON-schema-driven extraction.</p>
             <ul>
 <li><a class="reference internal" href="#">Changelog</a><ul>
 <li><a class="reference internal" href="#unreleased">Unreleased</a><ul>
+<li><a class="reference internal" href="#fixed-run-accounting-includes-unpriced-discovery-calls">Fixed (run accounting includes unpriced discovery calls)</a></li>
 <li><a class="reference internal" href="#removed-legacy-readers-and-deprecation-notices">Removed (legacy readers and deprecation notices)</a></li>
 <li><a class="reference internal" href="#changed-an-unreadable-page-chosen-by-automatic-page-targeting-no-longer-blocks-reuse">Changed (an unreadable page chosen by automatic page targeting no longer blocks reuse)</a></li>
 <li><a class="reference internal" href="#fixed-page-locator-empty-or-non-json-answers-get-one-feedback-generation">Fixed (page-locator empty or non-JSON answers get one feedback generation)</a></li>
