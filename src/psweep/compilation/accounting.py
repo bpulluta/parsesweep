@@ -169,6 +169,7 @@ def build_pipeline_accounting(
     discovery_input_tokens = 0
     discovery_output_tokens = 0
     discovery_llm_calls = 0
+    discovery_unknown_cost_calls = 0
     discovery_queries = 0
     discovery_candidates = 0
     discovery_downloaded = 0
@@ -211,6 +212,7 @@ def build_pipeline_accounting(
             rev_input_tokens = int(review_costs.get("total_input_tokens") or 0)
             rev_output_tokens = int(review_costs.get("total_output_tokens") or 0)
             rev_calls = int(review_costs.get("model_calls") or review_costs.get("llm_calls") or 0)
+            rev_unknown_cost_calls = int(review_costs.get("usage_unknown_calls") or 0)
             rev_total_tokens = rev_input_tokens + rev_output_tokens
             rev_reviewed = int(review_costs.get("documents_reviewed") or rev_calls or 0)
 
@@ -284,11 +286,18 @@ def build_pipeline_accounting(
                     }
                 )
 
-            if rev_calls > 0 or rev_total_tokens > 0 or rev_reviewed > 0 or rev_cost > 0:
+            if (
+                rev_calls > 0
+                or rev_total_tokens > 0
+                or rev_reviewed > 0
+                or rev_cost > 0
+                or rev_unknown_cost_calls > 0
+            ):
                 run_payload["document_review"] = _omit_none(
                     {
                         "documents_reviewed": rev_reviewed or None,
                         "llm_calls": rev_calls or None,
+                        "unknown_cost_calls": rev_unknown_cost_calls or None,
                         "input_tokens": rev_input_tokens or None,
                         "output_tokens": rev_output_tokens or None,
                         "tokens": rev_total_tokens or None,
@@ -326,6 +335,7 @@ def build_pipeline_accounting(
             discovery_input_tokens += rev_input_tokens
             discovery_output_tokens += rev_output_tokens
             discovery_llm_calls += rev_calls
+            discovery_unknown_cost_calls += rev_unknown_cost_calls
             discovery_queries += seeker_queries
             discovery_candidates += seeker_candidates
             discovery_downloaded += dl_downloaded
@@ -348,6 +358,7 @@ def build_pipeline_accounting(
                 {
                     "metered_llm_cost_usd": _round_cost(math.fsum(discovery_cost_acc)),
                     "document_review_llm_calls": discovery_llm_calls or None,
+                    "unknown_cost_calls": discovery_unknown_cost_calls or None,
                     "document_review_input_tokens": (discovery_input_tokens or None),
                     "document_review_output_tokens": (discovery_output_tokens or None),
                     "document_review_tokens": (
@@ -817,9 +828,11 @@ def build_pipeline_accounting(
         "extraction_runs": total_extraction_runs,
     }
     # Unknown-priced calls are not measured zero-cost operations.
-    unknown_calls = stages.get("extraction", {}).get("unknown_cost_calls", 0) + stages[
-        "compilation"
-    ].get("aggregate", {}).get("unknown_cost_calls", 0)
+    unknown_calls = (
+        stages.get("discovery", {}).get("aggregate", {}).get("unknown_cost_calls", 0)
+        + stages.get("extraction", {}).get("unknown_cost_calls", 0)
+        + stages.get("compilation", {}).get("aggregate", {}).get("unknown_cost_calls", 0)
+    )
     if unknown_calls:
         summary["unknown_cost_calls"] = unknown_calls
         summary["cost_scope"] = "known_metered_llm_only"

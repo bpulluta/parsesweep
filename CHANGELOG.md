@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed (run accounting includes unpriced discovery calls)
+- Discovery document-review calls with unknown provider pricing were already
+  recorded in the discovery manifest, but were omitted from the run-wide
+  `unknown_cost_calls` total and cost-scope label. Run accounting now includes
+  those calls in the discovery aggregate and summary. Reported known cost is
+  unchanged.
+- Cache impact: none. Cost is not part of any fingerprint or cache key.
+
 ### Removed (legacy readers and deprecation notices)
 - `psweep check-schema` no longer reports `$metadata.compilation.deduplication`
   or `$metadata.compilation.value_typing` as deprecated. No runtime code reads

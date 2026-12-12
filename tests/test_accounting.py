@@ -110,6 +110,59 @@ def test_build_pipeline_accounting_from_extraction_run_manifest(monkeypatch, tmp
     assert accounting["stages"]["compilation"]["records"] == 2
 
 
+def test_discovery_unknown_cost_calls_are_in_run_summary(monkeypatch, tmp_path):
+    """Unpriced discovery calls must affect the run-wide cost scope."""
+    monkeypatch.chdir(tmp_path)
+    domain = "widgets"
+    workspace = Workspace(domain)
+    _write_json(
+        workspace.discovered / "runs/r1/manifest.json",
+        {
+            "run_id": "r1",
+            "stage_summaries": {
+                "document_review": {
+                    "costs": {
+                        "llm_calls": 2,
+                        "total_cost_usd": 0.0,
+                        "usage_unknown_calls": 2,
+                    }
+                }
+            },
+        },
+    )
+    _write_json(
+        workspace.extracted / "run_manifests/r1.manifest.json",
+        {
+            "run_id": "run://r1",
+            "costs": {
+                "total_cost_usd": 0.2,
+                "total_input_tokens": 100,
+                "total_output_tokens": 50,
+                "llm_calls": 3,
+                "unknown_cost_calls": 0,
+                "documents_billed": 1,
+            },
+            "lineage": {"model": "gpt-x", "provider": "openai"},
+        },
+    )
+
+    accounting = build_pipeline_accounting(
+        domain=domain,
+        extraction_dir=workspace.extracted,
+        output_dir=workspace.compiled,
+        compilation_stats={},
+    )
+
+    assert accounting["stages"]["discovery"]["aggregate"]["unknown_cost_calls"] == 2
+    assert (
+        accounting["stages"]["discovery"]["runs"][0]["document_review"]["unknown_cost_calls"] == 2
+    )
+    assert accounting["summary"]["unknown_cost_calls"] == 2
+    assert accounting["summary"]["cost_scope"] == "known_metered_llm_only"
+    assert accounting["summary"]["total_cost_usd"] == 0.2
+    assert accounting["summary"]["llm_calls_total"] == 5
+
+
 def test_accounting_uses_discovery_contract_dry_run_flag(
     monkeypatch,
     tmp_path,
