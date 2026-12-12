@@ -98,7 +98,7 @@ def test_compilation_includes_run_id_from_extraction_record_payload(tmp_path) ->
     assert df.iloc[0]["Artifact Id"] == "artifact://runtime/abc123"
 
 
-def test_rows_carry_the_recorded_source_url_per_document(tmp_path) -> None:
+def test_rows_carry_source_url_and_document_and_can_partition_by_document(tmp_path) -> None:
     schema_path = tmp_path / "schema.json"
     _write_schema(schema_path)
     extracted_dir = tmp_path / "processed/tariffs"
@@ -106,29 +106,42 @@ def test_rows_carry_the_recorded_source_url_per_document(tmp_path) -> None:
         _write_json(
             extracted_dir / f"{name}.json",
             {
-                "document": {"source_path": f"documents/{name}.pdf", "source_url": url},
+                "document": {
+                    "source_document_id": f"utility/{name}.pdf",
+                    "source_path": f"documents/{name}.pdf",
+                    "source_url": url,
+                },
                 "payload": {
                     "metadata": {"id": name, "jurisdiction": "Example City"},
-                    "items": [{"name": f"Charge {name}", "value": 10}],
+                    "items": [{"name": "Customer Charge", "value": 10}],
                 },
             },
         )
-    metadata = SchemaMetadata(
-        schema_path,
-        metadata_overrides={"compilation": {"output": {"column_order": ["Source URL"]}}},
-    )
-    compiler = DataCompiler(schema_metadata=metadata, verbose=False, debug=False)
-    df, _ = compiler.compile_from_directory(extracted_dir)
-    out = compiler._prepare_output_dataframe(df)
 
-    assert out.columns[0] == "Source URL"
-    urls = dict(zip(out["id"], out["Source URL"], strict=True))
-    assert urls["found"] == "https://utility.example/tariff.pdf"
-    assert pd.isna(urls["manual"])
+    def compile_rows(**dedup):
+        metadata = SchemaMetadata(
+            schema_path,
+            metadata_overrides={
+                "identity": {"deduplication": dedup},
+                "compilation": {"output": {"column_order": ["Source Document", "Source URL"]}},
+            },
+        )
+        compiler = DataCompiler(schema_metadata=metadata, verbose=False, debug=False)
+        df, _ = compiler.compile_from_directory(extracted_dir)
+        return compiler._prepare_output_dataframe(df)
 
-    preview = Deduplicator(schema_metadata=metadata).preview_deduplication(
+    assert len(compile_rows()) == 1
+    out = compile_rows(partition_fields=["Source Document"])
+    assert list(out.columns[:2]) == ["Source Document", "Source URL"]
+    rows = out.set_index("id")
+    assert rows.loc["found", "Source Document"] == "utility/found.pdf"
+    assert rows.loc["found", "Source URL"] == "https://utility.example/tariff.pdf"
+    assert rows.loc["manual", "Source Document"] == "utility/manual.pdf"
+    assert pd.isna(rows.loc["manual", "Source URL"])
+
+    preview = Deduplicator(schema_metadata=SchemaMetadata(schema_path)).preview_deduplication(
         pd.DataFrame(
-            {"Name": "Charge A", "Value": 10, "Source URL": url}
+            {"Name": "Charge A", "Value": 10, "Source URL": url, "Source Document": url}
             for url in ("https://a.example/1.pdf", "https://b.example/2.pdf")
         )
     )

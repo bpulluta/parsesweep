@@ -17,6 +17,7 @@ from .deduplicator import (
     COL_ERROR_COUNT,
     COL_ERROR_MESSAGES,
     COL_RUN_ID,
+    COL_SOURCE_DOCUMENT,
     COL_SOURCE_URL,
     PROVENANCE_COLUMNS,
     Deduplicator,
@@ -291,6 +292,8 @@ class DataCompiler:
         document = record.get("document") if isinstance(record.get("document"), dict) else {}
         if document.get("source_url"):
             context[COL_SOURCE_URL] = document["source_url"]
+        if document.get("source_document_id"):
+            context[COL_SOURCE_DOCUMENT] = document["source_document_id"]
         quality = record.get("quality") if isinstance(record.get("quality"), dict) else {}
         errors = [e for e in quality.get("errors") or [] if isinstance(e, dict)]
         if errors:

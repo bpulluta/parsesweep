@@ -831,7 +831,10 @@ Adapt them to your schema's identity rules:
 > rows in different jurisdictions must remain separate, include their identifier
 > fields in `key_fields` or explicitly declare
 > `$metadata.identity.deduplication.partition_fields` using paths in your schema
-> (for example `["jurisdiction.state", "jurisdiction.county"]`).
+> (for example `["jurisdiction.state", "jurisdiction.county"]`). In rows mode,
+> `partition_fields` may also name the `Source Document` column to keep each
+> document's rows separate, for example when several documents of one target
+> each contribute part of its data.
 > `ignore_fields` may omit `summary` for a domain that has no summary field.
 
 ### Creating a new regulatory domain schema

@@ -615,7 +615,7 @@ def _check_validation_models(
 def _validation_field_error(
     field: str, *, keys, quote_field, context, properties, passthrough
 ) -> str:
-    from psweep.compilation.deduplicator import COL_ARTIFACT_ID, COL_RUN_ID, COL_SOURCE_URL
+    from psweep.compilation.deduplicator import PROVENANCE_COLUMNS
     from psweep.compilation.roster import METADATA_COLUMNS
 
     if field in keys:
@@ -629,7 +629,7 @@ def _validation_field_error(
         )
     if field in properties:
         return f"validation.fields: '{field}' is excluded from the compiled table"
-    if field in {*METADATA_COLUMNS, COL_RUN_ID, COL_ARTIFACT_ID, COL_SOURCE_URL}:
+    if field in {*METADATA_COLUMNS, *PROVENANCE_COLUMNS}:
         return f"validation.fields: '{field}' is a metadata column, not an extracted field"
     if field in passthrough():
         return (
