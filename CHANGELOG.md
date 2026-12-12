@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added (per-alias LLM request params)
+- `models.<alias>` accepts either a model name or `{model, params}`. A non-empty
+  profile is type-checked against the pinned SDK at load and checked against the
+  resolved route before use, including combinations of options.
+- Profiled requests are strict: they replace implicit generation defaults and
+  never retry by stripping an authored temperature. Every stage using the alias
+  sends its params, including protected endpoint requests.
+- `psweep run` (including `--validate-config`) checks all planned model roles
+  before confirmation or stage execution. The run plan shows each profiled role's params.
+- This supersedes the **different provider/model** rule in “Changed (scope
+  budgeting, explicit locator)” below: `pages.auto_locate.model` is still required
+  and never inherited, but it may name the extraction alias or the same model at lower effort.
+- **Cache impact:** none for aliases without params; the locator relaxation changes no
+  fingerprint. Changing a used profile re-extracts affected documents (paid),
+  re-grades discovery if used for review/escalation (paid), re-runs reconciliation
+  (paid) and rebuilds compiled tables (local), misses challenger or judge caches
+  (paid), or re-transcribes audio (paid), according to the alias's roles.
+
 ### Fixed (crawl chrome and fragment links, malformed links, targeting hold reasons)
 - Crawled links are compared without an in-page `#anchor`, so `page#main-content`,
   `page#comments` and other anchor variants are one link, and links back to the

@@ -124,6 +124,32 @@ def test_engine_run_records_invalid_direct_sources_as_skipped(tmp_path: Path):
     assert [d["status"] for d in payload["downloads"]] == ["skipped_invalid_url"] * 2
 
 
+@pytest.mark.parametrize("role", ["model", "escalate_model"])
+def test_review_profile_preflight_precedes_seeker(tmp_path, monkeypatch, role):
+    seeker = Mock(side_effect=AssertionError("search was reached"))
+    monkeypatch.setattr(DiscoveryEngine, "_resolve_serpapi_state", seeker)
+    request = DiscoveryRequest(
+        domain="fixture",
+        sources=[],
+        queries=["manual"],
+        document_review={"document_description": "a manual", role: "bad"},
+        models={"bad": {"model": "gpt-4o-mini", "params": {"reasoning_effort": "high"}}},
+    )
+    with pytest.raises(ValueError, match="unsupported params"):
+        DiscoveryEngine().run(request)
+    seeker.assert_not_called()
+    assert not (tmp_path / "outputs").exists()
+
+
+def test_engine_preserves_review_alias_profile(tmp_path):
+    models = {"p": {"model": "gpt-6.2-sol", "params": {"reasoning_effort": "high"}}}
+    engine = DiscoveryEngine()
+    engine._run_document_review(
+        [], {"document_description": "a manual", "model": "p"}, [], tmp_path, models
+    )
+    assert engine._reviewer._resolved_route("p")["params"] == {"reasoning_effort": "high"}
+
+
 def test_engine_search_uses_http_without_serpapi_sdk(tmp_path: Path, monkeypatch):
     monkeypatch.setitem(sys.modules, "serpapi", None)
     monkeypatch.setenv("SERPAPI_API_KEY", "synthetic-search-key")

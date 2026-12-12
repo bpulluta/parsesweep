@@ -705,6 +705,56 @@ def test_models_block_rejects_empty_model_name(tmp_path: Path):
         load_runtime_config_file(config_path)
 
 
+@pytest.mark.parametrize(
+    ("spec", "error"),
+    [
+        ({"model": "m"}, "use the string form"),
+        ({"model": "m", "params": {}, "provider": "azure"}, "provider"),
+        ({"model": "m", "params": {}}, "non-empty mapping"),
+        *[
+            ({"model": "m", "params": {key: value}}, reason)
+            for key, value, reason in [
+                ("reasoning_efort", "high", "did you mean 'reasoning_effort'"),
+                *(("reasoning_effort", v, "invalid value") for v in ("maxx", "default", False)),
+                ("seed", "7", "invalid value"),
+                *(
+                    (k, 1, "owned by the runtime")
+                    for k in ("max_tokens", "store", "response_format", "extra_body")
+                ),
+                *((k, 1, "unknown request param") for k in ("thinking", "top_k")),
+            ]
+        ],
+    ],
+)
+def test_invalid_alias_profile_at_load(tmp_path, spec, error):
+    import yaml
+
+    path = tmp_path / "run.yaml"
+    path.write_text(yaml.safe_dump({"models": {"primary": spec}}))
+    with pytest.raises(RuntimeConfigError, match=f"models.primary.*{error}"):
+        load_runtime_config_file(path)
+
+
+def test_sdk_tunable_set():
+    from psweep.extraction.request_params import tunable_names
+
+    assert tunable_names() == frozenset(
+        [
+            "reasoning_effort",
+            "verbosity",
+            "seed",
+            "service_tier",
+            "temperature",
+            "top_p",
+            "stop",
+            "frequency_penalty",
+            "presence_penalty",
+            "logit_bias",
+            "prompt_cache_key",
+        ]
+    )
+
+
 # ── Processing deep validator + model_context_windows (process audit) ─────────
 
 
@@ -1294,6 +1344,84 @@ def test_validation_models_must_differ(tmp_path: Path):
     path = _validation_config(tmp_path, {"models": ["a", "b"]}, models=models)
     with pytest.raises(RuntimeConfigError, match="'a' and 'b' resolve to the same model"):
         load_runtime_config_file(path)
+
+
+def test_validation_compares_profile_not_just_route(tmp_path):
+    models = {
+        alias: {"model": "gpt-6.2-sol", "params": {"reasoning_effort": effort}}
+        for alias, effort in (("primary", "max"), ("a", "medium"), ("b", "medium"))
+    }
+    load_runtime_config_file(_validation_config(tmp_path, {"models": ["a"]}, models=models))
+    with pytest.raises(RuntimeConfigError, match="'a' and 'b' resolve to the same model"):
+        load_runtime_config_file(
+            _validation_config(tmp_path, {"models": ["a", "b"]}, models=models)
+        )
+
+
+def test_documented_model_params_config_passes_run_preflight(tmp_path):
+    from click.testing import CliRunner
+    from psweep.cli.main import cli
+
+    models = {
+        "primary": {"model": "gpt-6.2-sol", "params": {"reasoning_effort": "max"}},
+        "secondary": {
+            "model": "gpt-6.2-sol",
+            "params": {"reasoning_effort": "medium", "verbosity": "low"},
+        },
+    }
+    path = _validation_config(tmp_path, {"models": ["secondary"]}, models=models)
+    config = yaml.safe_load(path.read_text())
+    config["extraction"]["pages"] = {
+        "auto_locate": {"section_description": "the rate schedules", "model": "secondary"}
+    }
+    path.write_text(yaml.safe_dump(config))
+    result = CliRunner().invoke(cli, ["run", "--config", str(path), "--validate-config"])
+    assert result.exit_code == 0, result.output
+    assert "Runtime config validation passed" in result.output
+
+
+def test_invalid_judge_profile_preserves_fresh_validation_outputs(tmp_path, monkeypatch):
+    from psweep.validation import run_validation
+    from psweep.workspace import Workspace
+
+    monkeypatch.chdir(tmp_path)
+    path = _validation_config(
+        tmp_path,
+        {"models": ["a"], "judge": "judge"},
+        models={
+            "primary": "gpt-6.2-sol",
+            "a": "gpt-4o",
+            "judge": {"model": "gpt-4o-mini", "params": {"reasoning_effort": "high"}},
+        },
+    )
+    existing = Workspace("probe").validated / "report"
+    existing.parent.mkdir(parents=True)
+    existing.write_bytes(b"keep")
+    with pytest.raises(ValueError, match="unsupported params"):
+        run_validation(path, fresh=True)
+    assert existing.read_bytes() == b"keep"
+
+
+def test_invalid_reconciliation_profile_fails_compile_preflight(tmp_path):
+    from psweep.config.runtime_config_loader import resolve_compilation_metadata
+
+    path = _validation_config(
+        tmp_path,
+        {"models": ["a"]},
+        models={
+            "primary": "gpt-6.2-sol",
+            "a": "gpt-4o",
+            "rec": {"model": "gpt-4o-mini", "params": {"reasoning_effort": "high"}},
+        },
+    )
+    config = yaml.safe_load(path.read_text())
+    config["compilation"]["reconciliation"] = {"enabled": True, "model": "rec"}
+    path.write_text(yaml.safe_dump(config))
+    inputs = resolve_command_config(
+        command="compile", cli_values={}, config_data=load_runtime_config_file(path)
+    )
+    with pytest.raises(RuntimeConfigError, match="unsupported params"):
+        resolve_compilation_metadata(inputs)
 
 
 def test_validation_requires_csv_output(tmp_path: Path):

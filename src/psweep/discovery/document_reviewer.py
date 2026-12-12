@@ -314,7 +314,7 @@ class DocumentReviewer:
         *,
         document_description: str,
         model: str | None = None,
-        models: dict[str, str] | None = None,
+        models: dict[str, Any] | None = None,
         default_model: str | None = None,
         keep_top: int = DEFAULT_REVIEW_KEEP_TOP,
         max_chars: int = DEFAULT_REVIEW_MAX_CHARS,
@@ -394,7 +394,9 @@ class DocumentReviewer:
         return resolved
 
     def _route_key(self, model: str | None) -> str:
-        return json.dumps(self._resolved_route(model), sort_keys=True, default=str)
+        from psweep.extraction.llm_factory import route_identity
+
+        return json.dumps(route_identity(self._resolved_route(model)), sort_keys=True, default=str)
 
     def _route_available(self, model: str | None) -> bool:
         with self._route_lock:

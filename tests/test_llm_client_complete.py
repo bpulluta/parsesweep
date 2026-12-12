@@ -57,6 +57,71 @@ def test_usage_snapshot_cannot_mutate_client_counters():
     assert client.usage_snapshot["input_tokens"] == 10
 
 
+@pytest.mark.parametrize("protected", [False, True])
+@pytest.mark.parametrize("profiled", [False, True])
+def test_wire_request_profile(monkeypatch, protected, profiled):
+    bodies = []
+
+    def receive(request):
+        assert str(request.url) == BASE_URL + "/chat/completions"
+        bodies.append(request.content)
+        return httpx.Response(200, json=_proxy_response(model="gpt-4o-mini").model_dump())
+
+    init = httpx.Client.__init__
+    monkeypatch.setattr(
+        httpx.Client,
+        "__init__",
+        lambda self, **kw: init(self, **kw, transport=httpx.MockTransport(receive)),
+    )
+    monkeypatch.setenv("LLM_BASE_URL", BASE_URL)
+    monkeypatch.setenv("PSWEEP_SECURITY_MODE", "protected" if protected else "public")
+    if protected:
+        monkeypatch.setattr(
+            "psweep.extraction.llm_client.completion",
+            lambda **kw: pytest.fail("protected request entered LiteLLM"),
+        )
+    params = {"reasoning_effort": "medium"} if profiled else None
+    model = "gpt-6.2-sol" if profiled else "gpt-4o-mini"
+    client = LLMClient(
+        api_key="test-key",
+        model=model,
+        base_url=BASE_URL,
+        **({"params": params} if profiled else {}),
+    )
+    client.complete(
+        MESSAGES, **({"defaults": {"temperature": 0}} if profiled else {"temperature": 0})
+    )
+    expected = {"messages": MESSAGES, "model": model, **(params or {"temperature": 0})}
+    assert bodies == [json.dumps(expected, separators=(",", ":")).encode()]
+
+
+def test_profile_is_strict_and_does_not_mutate_litellm(monkeypatch):
+    monkeypatch.setattr(litellm, "drop_params", False)
+    params = {"temperature": 0.3}
+    client = LLMClient(model="gpt-4o-mini", params=params)
+    params["temperature"] = 0.7
+    assert litellm.drop_params is False
+    with (
+        patch.object(
+            client, "_complete", side_effect=ValueError("unsupported temperature")
+        ) as send,
+        pytest.raises(ExtractionError),
+    ):
+        client.complete(MESSAGES, model="wrong")
+    send.assert_called_once()
+    request = send.call_args.args[0]
+    assert request["model"] == "gpt-4o-mini"
+    assert request["temperature"] == 0.3
+    assert request["drop_params"] is False
+
+
+def test_primary_extractor_forwards_alias_params():
+    from psweep.extraction.document_extractor import DocumentExtractor
+
+    extractor = DocumentExtractor(model="gpt-6.2-sol", params={"reasoning_effort": "max"})
+    assert extractor.client.params == {"reasoning_effort": "max"}
+
+
 def test_complete_routes_through_the_proxy_with_request_params():
     client = _proxy()
     with (
@@ -70,6 +135,7 @@ def test_complete_routes_through_the_proxy_with_request_params():
     assert params["api_key"] == "k"
     assert params["messages"] == MESSAGES
     assert params["temperature"] == 0
+    assert params["drop_params"] is True
     assert params["reasoning_effort"] == "none"
     assert params["timeout"] == client.timeout
     assert "custom_llm_provider" not in params
@@ -106,7 +172,7 @@ def test_extract_sends_its_request_through_complete(monkeypatch):
     ):
         out = client.extract("text", SCHEMA)
     assert out["data"] == {"items": []}
-    assert calls == [{"temperature": 0, "response_format": {"type": "json_object"}}]
+    assert calls == [{"defaults": {"temperature": 0}, "response_format": {"type": "json_object"}}]
 
 
 def test_proxy_extraction_is_priced_as_the_configured_model():

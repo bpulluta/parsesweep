@@ -15,6 +15,7 @@ Module-level imports stay lightweight (stdlib, ``psweep.exceptions``):
 from __future__ import annotations
 
 import base64
+import hashlib
 import re
 import shutil
 import subprocess  # noqa: S404 - ffmpeg is a declared pixi dependency
@@ -166,7 +167,14 @@ class Transcriber:
         self._client = None
         self._client_lock = threading.Lock()
         self.model = llm["model"]
+        self.params = llm.get("params")
         self.identity = f"{METHOD_PREFIX}:{self.model}:v{PROMPT_VERSION}"
+        if "params" in llm:
+            from .request_params import canonical
+
+            self.identity += (
+                ":p" + hashlib.sha256(canonical(llm["params"]).encode()).hexdigest()[:12]
+            )
 
     @property
     def usage(self) -> dict[str, float]:
@@ -223,8 +231,7 @@ class Transcriber:
             try:
                 reply = client.complete(
                     [{"role": "user", "content": content}],
-                    temperature=0,
-                    reasoning_effort="none",
+                    defaults={"temperature": 0, "reasoning_effort": "none"},
                 )
             except ExtractionError as exc:
                 error = TranscriptionError(str(exc))

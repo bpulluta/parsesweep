@@ -4194,7 +4194,7 @@ class DiscoveryEngine:
         reviewer = self._reviewer or DocumentReviewer(
             document_description=description,
             model=(str(review_cfg["model"]) if review_cfg.get("model") else None),
-            models={str(k): str(v) for k, v in (models or {}).items()} or None,
+            models=dict(models) if models else None,
             keep_top=int(
                 review_cfg.get("keep_top", DEFAULT_REVIEW_KEEP_TOP) or DEFAULT_REVIEW_KEEP_TOP
             ),
@@ -4786,6 +4786,22 @@ class DiscoveryEngine:
         if download_records:
             self._refresh_latest_pointer(paths.manifest_path.parent, domain_dir=paths.domain_dir)
 
+    @staticmethod
+    def review_routes(request: DiscoveryRequest) -> dict[str, dict]:
+        """Resolve active review roles before search or publication."""
+        from psweep.extraction.llm_factory import resolve_llm_kwargs
+
+        review = request.document_review or {}
+        if not str(review.get("document_description") or "").strip():
+            return {}
+        return {
+            key: resolve_llm_kwargs(
+                str(review[key]) if review.get(key) else None, models=request.models
+            )
+            for key in ("model", "escalate_model")
+            if key == "model" or review.get(key)
+        }
+
     def run(self, request: DiscoveryRequest) -> DiscoveryResult:
         """Execute a full discovery run for the given request.
 
@@ -4816,6 +4832,7 @@ class DiscoveryEngine:
                 additional_templates=request.fallback_queries or [],
             ):
                 pass
+        self.review_routes(request)
         self._attempt_budget = AttemptBudget(
             max_review_calls=request.max_review_calls, max_search_calls=request.max_search_calls
         )

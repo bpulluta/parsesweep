@@ -30,7 +30,7 @@ _PROVIDER_ENV_KEYS = (
 
 def test_registry_default_model_is_factory_default_model():
     registry = model_registry.ModelRegistry.from_config({}, llm_config={})
-    assert registry.to_llm_kwargs(None)["model"] == llm_factory.DEFAULT_MODEL
+    assert registry.get_model(None).model == llm_factory.DEFAULT_MODEL
 
 
 def test_config_default_model_is_factory_default_model(monkeypatch, tmp_path):
