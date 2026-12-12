@@ -15,7 +15,7 @@ curl -fsSL https://pixi.sh/install.sh | bash
 
 # Clone and install
 git clone https://github.com/bpulluta/parsesweep.git && cd parsesweep
-pixi install
+pixi install --locked
 ```
 
 Configure LLM credentials in a `.env` file (see
@@ -77,12 +77,12 @@ Never use real credentials or sensitive documents in tests.
 Lint and format with ruff (docstrings are enforced NumPy-style):
 
 ```bash
-pixi run lint
+pixi run --locked -e dev lint
 ```
 
-`pixi run lint` runs `ruff check` and `ruff format --check` on `src/` and
+`pixi run --locked -e dev lint` runs `ruff check` and `ruff format --check` on `src/` and
 `tests/` under the config in `pyproject.toml`; it must pass, and CI runs the
-same task. Apply formatting with `pixi run -e dev ruff format src tests`. When a
+same task. Apply formatting with `pixi run --locked -e dev ruff format src tests`. When a
 rule is a false positive, prefer a line-level `# noqa: CODE - reason` over a
 new ignore. Report skipped tests or blocked checks explicitly in the PR.
 
@@ -94,9 +94,9 @@ from the live Click objects (sphinx-click), so **the code is the source of
 truth** — write clear docstrings rather than separate prose.
 
 ```bash
-pixi run docs-build     # sphinx-build -W (warnings are errors)
-pixi run docs-serve     # serve docs/_build/html at :8000
-pixi run docs-clean     # remove docs/_build
+pixi run --locked -e docs docs-build     # sphinx-build -W (warnings are errors)
+pixi run --locked -e docs docs-serve     # serve docs/_build/html at :8000
+pixi run --locked -e docs docs-clean     # remove docs/_build
 ```
 
 The build runs with `-W`, so a broken docstring or dead cross-reference fails
