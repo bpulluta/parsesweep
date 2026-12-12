@@ -536,7 +536,8 @@ not an unsafe stale timeout.</p>
 <dd><p>Fingerprint effective discovery semantics and configured
 output locations.</p>
 <p><code class="docutils literal notranslate"><span class="pre">targets</span></code> and <code class="docutils literal notranslate"><span class="pre">sources</span></code> are inputs checkpointed per item, so
-adding one does not invalidate completed work.</p>
+adding one does not invalidate completed work. Context windows only
+refuse requests before sending, so a completed answer stays valid.</p>
 </dd></dl>
 
 <dl class="py function">

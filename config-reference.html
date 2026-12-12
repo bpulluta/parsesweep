@@ -471,7 +471,7 @@ offline check against the pinned client libraries, not a test of provider availa
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">model_context_windows</span></code></p></td>
 <td><p>—</p></td>
-<td><p>Model name → input window in tokens (positive integer) for models the runtime does not know. See <a class="reference internal" href="#llm-calls">LLM calls</a>.</p></td>
+<td><p>Model name → input window in tokens (positive integer) for models the runtime does not know. Applies to every LLM stage except audio transcription. Changing it re-extracts every document (paid) but does not invalidate discovery. See <a class="reference internal" href="#llm-calls">LLM calls</a>.</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">reasoning_models</span></code></p></td>
 <td><p>—</p></td>
@@ -1430,7 +1430,13 @@ full and adds the parts they refer to elsewhere in the document, such as
 with the added pages until nothing new is referenced. <code class="docutils literal notranslate"><span class="pre">max_selected_pages</span></code> caps
 the total; the final selected pages are still read, so what they refer to is
 reported as omitted. Relevant pages it leaves out are logged as a warning and
-recorded in the record’s <code class="docutils literal notranslate"><span class="pre">coverage.omitted_page_ranges</span></code>. The extracted text
+recorded in the record’s <code class="docutils literal notranslate"><span class="pre">coverage.omitted_page_ranges</span></code>. A selected page that
+turns out <code class="docutils literal notranslate"><span class="pre">unreadable</span></code> (see <strong>PDF page representation</strong> under
+<a class="reference internal" href="#runs-reuse-and-exit-codes">Runs, reuse and exit codes</a>) is treated the same way once another
+selected page was read: the record warns <code class="docutils literal notranslate"><span class="pre">Page</span> <span class="pre">targeting</span> <span class="pre">left</span> <span class="pre">out</span> <span class="pre">unreadable</span> <span class="pre">pages</span> <span class="pre">N</span></code>, lists the page in <code class="docutils literal notranslate"><span class="pre">omitted_page_ranges</span></code> (or, when <code class="docutils literal notranslate"><span class="pre">input_mode</span></code> sent
+its image, in <code class="docutils literal notranslate"><span class="pre">image_only_pages</span></code> only) and is not <code class="docutils literal notranslate"><span class="pre">parser_partial</span></code>, so it is
+reused. Manual ranges keep such a record <code class="docutils literal notranslate"><span class="pre">parser_partial</span></code>, as does a selection
+with no readable page. The extracted text
 marks each skipped stretch with <code class="docutils literal notranslate"><span class="pre">[Omitted</span> <span class="pre">pages:</span> <span class="pre">28-67]</span></code>. Pages naming the
 target in a repeated header or footer count once toward the mandatory identity
 pages (the earliest occurrence is kept); pages naming it in the body all stay.
@@ -1438,12 +1444,24 @@ A malformed page-range answer is rejected whole, not partly used.
 If the candidate index itself is too large for the locator’s route, it is split
 in halves and the answers are combined, so every candidate is still shown; more
 than 8 index requests for one document, or one candidate that cannot be sent
-alone, holds the document.</p>
+alone, holds the document. Ranges overlapping a document edge are clipped;
+malformed bounds and ranges wholly outside the document are rejected whole.
+An explicit <code class="docutils literal notranslate"><span class="pre">{&quot;ranges&quot;:</span> <span class="pre">[]}</span></code> means no section or further reference was found;
+a missing response is not treated as an empty result.</p>
 <p>Selections are cached in <code class="docutils literal notranslate"><span class="pre">.pages/</span></code> beside the document. If a reference pass
 fails, the pages found so far are extracted with
 <code class="docutils literal notranslate"><span class="pre">coverage.targeting_incomplete</span></code> and a warning in the record; such a record
 is never reused, and the document is
 located again on the next run.
+An empty or non-JSON-object answer is asked again once with the same feedback
+primary extraction uses (see “Response outcomes and one schema-feedback
+generation” below); only a second such answer fails the pass.
+The bounded failure reason names an empty, non-JSON-object, truncated or
+refused answer, missing or malformed ranges, malformed bounds, an
+out-of-document range, a failed request or a request that was not admitted. A
+truncated or refused answer is rejected even when it parses, so it never counts
+as “no section” or “no further references”. The reason does not include source
+text, model output or exception details.
 With <code class="docutils literal notranslate"><span class="pre">save_discovered</span></code>, <code class="docutils literal notranslate"><span class="pre">extracted/discovered_page_ranges.csv</span></code> (the <code class="docutils literal notranslate"><span class="pre">pages.csv</span></code>
 columns, one row per range) lists the pages behind every current record, reused
 records included. Non-PDF selections are saved under <code class="docutils literal notranslate"><span class="pre">extracted/.sections/</span></code> as
@@ -1500,13 +1518,17 @@ capabilities (<code class="docutils literal notranslate"><span class="pre">audio
 <section id="request-admission">
 <h4>Request admission<a class="headerlink" href="#request-admission" title="Link to this heading">¶</a></h4>
 <p>Every request is measured as sent (messages, response schema, images) before a
-physical attempt, and nothing is sent or metered when it is refused. All callers
-are checked against <code class="docutils literal notranslate"><span class="pre">model_context_windows</span></code>. Extraction and locator requests are
-also checked against the pinned catalog and capped at the route’s output limit
-(see <a class="reference internal" href="#units-limits-and-unknowns">Units</a>); discovery, reconciliation and audio
-transcription keep their own handling. A refusal is a failed document with
-<code class="docutils literal notranslate"><span class="pre">request_not_admitted</span></code> or <code class="docutils literal notranslate"><span class="pre">context_window_exceeded</span></code> and the prior record is
-left untouched. There is no fallback to another model.</p>
+physical attempt, and nothing is sent or metered when it is refused. Text
+requests from every LLM stage (extraction, page and section location, discovery
+document review, reconciliation and the validation judge) are checked against
+<code class="docutils literal notranslate"><span class="pre">model_context_windows</span></code>; audio transcription is not. Extraction and locator
+requests are also checked against the pinned catalog and capped at the route’s
+output limit (see <a class="reference internal" href="#units-limits-and-unknowns">Units</a>). A refused extraction is
+a failed document with <code class="docutils literal notranslate"><span class="pre">request_not_admitted</span></code> or <code class="docutils literal notranslate"><span class="pre">context_window_exceeded</span></code> and
+the prior record is left untouched. The other stages keep their own handling: a
+refused review is a retryable <code class="docutils literal notranslate"><span class="pre">context_window_exceeded</span></code> review failure, a
+refused reconciliation leaves its target unresolved, and a refused judge call
+leaves its items for retry. There is no fallback to another model.</p>
 </section>
 <section id="schema-contract-provider-strict-mode-versus-local-validation">
 <h4>Schema contract: provider strict mode versus local validation<a class="headerlink" href="#schema-contract-provider-strict-mode-versus-local-validation" title="Link to this heading">¶</a></h4>
@@ -1544,7 +1566,8 @@ regenerated</strong>, because a second paid call cannot repair them:</p>
 </tbody>
 </table>
 </div>
-<p>An empty answer (<code class="docutils literal notranslate"><span class="pre">response_empty</span></code>), a non-JSON answer (<code class="docutils literal notranslate"><span class="pre">response_not_json</span></code>) or a
+<p>An empty answer (<code class="docutils literal notranslate"><span class="pre">response_empty</span></code>), a non-JSON answer or a JSON value that is
+not an object (<code class="docutils literal notranslate"><span class="pre">response_not_json</span></code>) or a
 JSON answer the schema rejects (<code class="docutils literal notranslate"><span class="pre">schema_validation_failed</span></code>) earns <strong>at most one</strong>
 feedback generation. It resends the original request unchanged (same schema,
 response format, selected evidence and output cap) plus the rejected answer and
@@ -1558,8 +1581,12 @@ retry count above, not a new setting) shared by the original generation,
 the feedback generation, transport retries and the temperature fallback. A
 feedback generation runs only if an attempt remains; the failed answer’s cost
 stays in the failure’s usage. Roster candidate windows are separate extraction
-requests and each has its own allowance. Locator, discovery, reconciliation and
-audio-transcription requests keep their own existing semantics.</p>
+requests and each has its own allowance. A page-locator request whose answer is
+empty or not a JSON object gets the same single feedback generation (at most one
+extra request per locator request, outside this allowance); truncated or refused
+locator answers and failed requests are not asked again. Discovery,
+reconciliation and audio-transcription requests keep their own existing
+semantics.</p>
 <p>The prompt states that conversions or normalization happen only when a schema
 field description explicitly requires them, that unsupported conversions yield
 <code class="docutils literal notranslate"><span class="pre">null</span></code>, and that quotes stay verbatim.</p>
@@ -1578,10 +1605,12 @@ text nor OCR could read). Clean documents stay text-only and cost the same.
 A document with no readable text at all proceeds on images instead of
 failing, once its scope is set (see <a class="reference internal" href="#page-selection">Page selection</a>).</p></li>
 <li><p><strong>Re-run cost.</strong> A record with unreadable pages is <code class="docutils literal notranslate"><span class="pre">parser_partial</span></code> and is
-never reused, even when images covered those pages. A domain that sets <code class="docutils literal notranslate"><span class="pre">auto</span></code>
-or <code class="docutils literal notranslate"><span class="pre">vision</span></code> therefore pays again, including image input, on every re-run of
-a document with unreadable pages. There is no switch to accept such a record
-as final.</p></li>
+never reused, even when images covered those pages, unless automatic page
+targeting selected them alongside a readable page (see
+<a class="reference internal" href="#page-selection">Page selection</a>). A domain that sets <code class="docutils literal notranslate"><span class="pre">auto</span></code> or <code class="docutils literal notranslate"><span class="pre">vision</span></code>
+therefore pays again, including image input, on every re-run of a whole
+document or manual range with unreadable pages. There is no switch to accept
+such a record as final.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">vision</span></code> attaches every non-blank selected page, alongside its text. Use page
 targeting or ranges; an unscoped long PDF is held by a known context window.</p></li>
 <li><p>The route must be known to accept images (LiteLLM’s pinned catalog,
@@ -2107,7 +2136,8 @@ was partial. Exit codes do not depend on <code class="docutils literal notransla
 <p>Before anything runs, the <code class="docutils literal notranslate"><span class="pre">run</span></code> plan lists the paid stages: the upper bound on
 SerpApi queries (before the cache) with its ceiling, the review, extraction,
 page-targeting and reconciliation models, and any model without a catalog price
-(<code class="docutils literal notranslate"><span class="pre">Price</span> <span class="pre">unknown</span></code>: its spend is not metered in dollars). <code class="docutils literal notranslate"><span class="pre">--yes</span></code> and <code class="docutils literal notranslate"><span class="pre">-q</span></code> skip
+(<code class="docutils literal notranslate"><span class="pre">Price</span> <span class="pre">unknown</span></code>: its spend is not metered in dollars, and its calls count as
+unknown cost even when LiteLLM reports $0). <code class="docutils literal notranslate"><span class="pre">--yes</span></code> and <code class="docutils literal notranslate"><span class="pre">-q</span></code> skip
 the prompt. After a partial discovery, <code class="docutils literal notranslate"><span class="pre">run</span></code> warns before extraction starts
 (extraction uses the current curated set, which keeps earlier documents for
 incomplete targets) and then continues; re-run <code class="docutils literal notranslate"><span class="pre">psweep</span> <span class="pre">discover</span></code> first to
@@ -2120,7 +2150,9 @@ that target; changing a target’s <code class="docutils literal notranslate"><s
 <li><p>A <strong>complete</strong> item makes no requests on the next run. Fully reused runs write
 an audit snapshot, not another <code class="docutils literal notranslate"><span class="pre">documents/</span></code> or <code class="docutils literal notranslate"><span class="pre">curated/</span></code> copy.</p></li>
 <li><p>Extraction/page-locator model changes do not invalidate discovery. Only the
-resolved model used by configured <code class="docutils literal notranslate"><span class="pre">document_review</span></code> affects its fingerprint.</p></li>
+resolved model used by configured <code class="docutils literal notranslate"><span class="pre">document_review</span></code> affects its fingerprint;
+<code class="docutils literal notranslate"><span class="pre">model_context_windows</span></code> does not, because a review it refuses is never sent
+and stays a retryable failure.</p></li>
 <li><p>When acquisition settings or a target’s inputs change, discovery re-evaluates
 that work but reuses matching URL/owner downloads from verified local bytes;
 it fetches only new, missing or changed documents. Classification and review
@@ -2211,7 +2243,12 @@ counts as covered); decorative images such as logos do not change that. A
 raster page that OCR cannot read (or when OCR is unavailable) is <code class="docutils literal notranslate"><span class="pre">unreadable</span></code>.
 Only <code class="docutils literal notranslate"><span class="pre">native</span></code>, <code class="docutils literal notranslate"><span class="pre">ocr</span></code> and <code class="docutils literal notranslate"><span class="pre">blank</span></code> pages count as <code class="docutils literal notranslate"><span class="pre">extracted_pages</span></code>, so an
 unreadable selected page makes the record’s coverage <code class="docutils literal notranslate"><span class="pre">parser_partial</span></code> with a
-warning instead of being certified as extracted. The per-page status is in the
+warning instead of being certified as extracted, except under automatic page
+targeting with another page read (see <a class="reference internal" href="#page-selection">Page selection</a>).
+Selecting only unreadable
+pages retains that warning even if they have readable captions. The text-only
+fallback runs when the primary parser could not inspect any pages, not when
+it inspected them and found missing evidence. The per-page status is in the
 extraction metadata under <code class="docutils literal notranslate"><span class="pre">pages</span></code> and keeps the original page numbers; the
 page locator’s index OCRs raster pages too, so scans can be targeted.
 <code class="docutils literal notranslate"><span class="pre">ocr_corrections</span></code> apply only to OCR pages, each time the text is read.

@@ -20,6 +20,14 @@ Classes
    psweep.extraction.document_extractor.ExtractionResult
 
 
+Functions
+---------
+
+.. autoapisummary::
+
+   psweep.extraction.document_extractor.feedback_turns
+
+
 Module Contents
 ---------------
 
@@ -101,5 +109,10 @@ Module Contents
 .. py:class:: ExtractionResult
 
    Result from document extraction.
+
+
+.. py:function:: feedback_turns(failure: Exception, answer: Any, validator) -> list[dict[str, str]]
+
+   Follow-up turns for one feedback generation against the unchanged request.
 
 

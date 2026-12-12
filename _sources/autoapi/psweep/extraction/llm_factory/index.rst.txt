@@ -43,9 +43,12 @@ Functions
 Module Contents
 ---------------
 
-.. py:function:: build_llm_client(stage_value: str | None, *, models: dict[str, Any] | None = None, llm_config: dict[str, Any] | None = None, default_model: str | None = None) -> Any
+.. py:function:: build_llm_client(stage_value: str | None, *, models: dict[str, Any] | None = None, llm_config: dict[str, Any] | None = None, default_model: str | None = None, context_windows: dict[str, int] | None = None) -> Any
 
    Build a configured LLMClient for a stage's model value.
+
+   ``context_windows`` is the run's ``model_context_windows`` map; every
+   stage passes it so an over-budget request fails before it is sent.
 
 
 .. py:function:: detect_provider(model: str) -> str

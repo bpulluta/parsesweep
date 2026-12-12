@@ -38,9 +38,14 @@ Module Contents
    Build canonical lineage metadata for extraction records.
 
 
-.. py:function:: record_extraction_scope(result: Any, *, page_ranges: psweep.utils.page_range.PageRanges | None = None, omitted_page_ranges: psweep.utils.page_range.PageRanges | None = None, section_filtered: bool = False, parser_scope: dict | None = None, targeting_incomplete: bool = False, visual_pages: list[int] | None = None) -> None
+.. py:function:: record_extraction_scope(result: Any, *, page_ranges: psweep.utils.page_range.PageRanges | None = None, omitted_page_ranges: psweep.utils.page_range.PageRanges | None = None, section_filtered: bool = False, parser_scope: dict | None = None, targeting_incomplete: bool = False, visual_pages: list[int] | None = None, auto_targeted: bool = False) -> None
 
    Retain selected-input limitations in the canonical result.
+
+   ``auto_targeted`` marks ``page_ranges`` chosen by automatic page targeting.
+   Once another selected page was read, a selected page no parser could read is
+   then reported like a page the cap left out (or as image-only when its image
+   was sent), not as partial parser coverage.
 
 
 .. py:function:: write_extraction_record(output_path: pathlib.Path, *, doc_path: pathlib.Path, source_document_id: str, source: psweep.extraction.provenance.SourceContext | None = None, result: Any, model: str, provider: str | None, runtime_artifact: dict[str, Any] | None = None, run_id: str | None = None, schema_id: str | None = None, schema_metadata: psweep.utils.schema_metadata.SchemaMetadata, source_sha256: str, input_provenance: dict[str, Any], input_fingerprint: str | None = None, payload_validator: Any, record_validator: Any = None) -> tuple[int, str]

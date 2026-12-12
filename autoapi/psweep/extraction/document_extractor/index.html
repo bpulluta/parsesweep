@@ -387,6 +387,18 @@
 </table>
 </div>
 </section>
+<section id="functions">
+<h2>Functions<a class="headerlink" href="#functions" title="Link to this heading">¶</a></h2>
+<div class="table-wrapper autosummary longtable docutils container">
+<table class="autosummary longtable docutils align-default">
+<tbody>
+<tr class="row-odd"><td><p><a class="reference internal" href="#psweep.extraction.document_extractor.feedback_turns" title="psweep.extraction.document_extractor.feedback_turns"><code class="xref py py-obj docutils literal notranslate"><span class="pre">feedback_turns</span></code></a>(→ list[dict[str, str]])</p></td>
+<td><p>Follow-up turns for one feedback generation against the unchanged request.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
 <section id="module-contents">
 <h2>Module Contents<a class="headerlink" href="#module-contents" title="Link to this heading">¶</a></h2>
 <dl class="py class">
@@ -472,6 +484,12 @@ hardcoded in universal code beyond provider-neutral defaults.</p></li>
 <dd><p>Result from document extraction.</p>
 </dd></dl>
 
+<dl class="py function">
+<dt class="sig sig-object py" id="psweep.extraction.document_extractor.feedback_turns">
+<span class="sig-prename descclassname"><span class="pre">psweep.extraction.document_extractor.</span></span><span class="sig-name descname"><span class="pre">feedback_turns</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">failure</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Exception</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">answer</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Any</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">validator</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">list</span><span class="p"><span class="pre">[</span></span><span class="pre">dict</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">str</span><span class="p"><span class="pre">]</span></span><span class="p"><span class="pre">]</span></span></span></span><a class="headerlink" href="#psweep.extraction.document_extractor.feedback_turns" title="Link to this definition">¶</a></dt>
+<dd><p>Follow-up turns for one feedback generation against the unchanged request.</p>
+</dd></dl>
+
 </section>
 </section>
 
@@ -535,12 +553,14 @@ hardcoded in universal code beyond provider-neutral defaults.</p></li>
             <ul>
 <li><a class="reference internal" href="#">psweep.extraction.document_extractor</a><ul>
 <li><a class="reference internal" href="#classes">Classes</a></li>
+<li><a class="reference internal" href="#functions">Functions</a></li>
 <li><a class="reference internal" href="#module-contents">Module Contents</a><ul>
 <li><a class="reference internal" href="#psweep.extraction.document_extractor.DocumentExtractor"><code class="docutils literal notranslate"><span class="pre">DocumentExtractor</span></code></a><ul>
 <li><a class="reference internal" href="#psweep.extraction.document_extractor.DocumentExtractor.extract"><code class="docutils literal notranslate"><span class="pre">DocumentExtractor.extract()</span></code></a></li>
 </ul>
 </li>
 <li><a class="reference internal" href="#psweep.extraction.document_extractor.ExtractionResult"><code class="docutils literal notranslate"><span class="pre">ExtractionResult</span></code></a></li>
+<li><a class="reference internal" href="#psweep.extraction.document_extractor.feedback_turns"><code class="docutils literal notranslate"><span class="pre">feedback_turns()</span></code></a></li>
 </ul>
 </li>
 </ul>

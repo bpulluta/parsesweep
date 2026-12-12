@@ -125,7 +125,8 @@ Module Contents
    output locations.
 
    ``targets`` and ``sources`` are inputs checkpointed per item, so
-   adding one does not invalidate completed work.
+   adding one does not invalidate completed work. Context windows only
+   refuse requests before sending, so a completed answer stays valid.
 
 
 .. py:function:: inherit_text_caches(targets: collections.abc.Iterable[pathlib.Path], donors: collections.abc.Iterable[pathlib.Path]) -> None

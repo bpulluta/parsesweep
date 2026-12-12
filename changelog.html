@@ -375,6 +375,103 @@
 and this project adheres to <a class="reference external" href="https://semver.org/spec/v2.0.0.html">Semantic Versioning</a>.</p>
 <section id="unreleased">
 <h2><a class="reference external" href="https://github.com/bpulluta/parsesweep/compare/v2.0.1...HEAD">Unreleased</a><a class="headerlink" href="#unreleased" title="Link to this heading">¶</a></h2>
+<section id="changed-an-unreadable-page-chosen-by-automatic-page-targeting-no-longer-blocks-reuse">
+<h3>Changed (an unreadable page chosen by automatic page targeting no longer blocks reuse)<a class="headerlink" href="#changed-an-unreadable-page-chosen-by-automatic-page-targeting-no-longer-blocks-reuse" title="Link to this heading">¶</a></h3>
+<ul class="simple">
+<li><p>Automatic page targeting can select a page no parser can read, such as a
+section title slide drawn as an image. Such a record was <code class="docutils literal notranslate"><span class="pre">parser_partial</span></code>, so
+it was never reused and its document was extracted again (paid) on every run.
+When automatic targeting chose the pages and at least one other selected page
+was read, such a page is now reported like a page the <code class="docutils literal notranslate"><span class="pre">max_selected_pages</span></code>
+cap left out: the record warns <code class="docutils literal notranslate"><span class="pre">Page</span> <span class="pre">targeting</span> <span class="pre">left</span> <span class="pre">out</span> <span class="pre">unreadable</span> <span class="pre">pages</span> <span class="pre">N</span></code>,
+lists it in <code class="docutils literal notranslate"><span class="pre">coverage.omitted_page_ranges</span></code> (or, if <code class="docutils literal notranslate"><span class="pre">input_mode</span></code> sent its image,
+only in <code class="docutils literal notranslate"><span class="pre">image_only_pages</span></code>), is not <code class="docutils literal notranslate"><span class="pre">parser_partial</span></code> and is reused.
+<code class="docutils literal notranslate"><span class="pre">unreadable_pages</span></code> still names it. Manual ranges, whole documents and
+selections with no readable page are unchanged and stay <code class="docutils literal notranslate"><span class="pre">parser_partial</span></code>.</p></li>
+<li><p>Cost and cache impact: no prompt, version or fingerprint changes. Records that
+were reusable stay reused. A <code class="docutils literal notranslate"><span class="pre">parser_partial</span></code> record this now covers was never
+reused, so it is extracted once more on the next run and reused afterwards.</p></li>
+</ul>
+</section>
+<section id="fixed-page-locator-empty-or-non-json-answers-get-one-feedback-generation">
+<h3>Fixed (page-locator empty or non-JSON answers get one feedback generation)<a class="headerlink" href="#fixed-page-locator-empty-or-non-json-answers-get-one-feedback-generation" title="Link to this heading">¶</a></h3>
+<ul class="simple">
+<li><p>An empty page-locator answer, or one that was not a JSON object, ended that
+locate or reference pass. The document was then extracted from the pages found
+so far with <code class="docutils literal notranslate"><span class="pre">targeting_incomplete</span></code>, was never reused, and was located again
+(paid) on the next run. Primary extraction already asks once more for such
+answers with a feedback message; the page locator now sends the same message,
+at most once per locator request. Truncated or refused answers and failed or
+non-admitted requests are still never asked again. A second rejected answer
+still fails the pass with the same reason.</p></li>
+<li><p>Cost: at most one extra locator request per rejected answer. Cache impact:
+none. Prompts, the locator version and all fingerprints are unchanged, so
+existing page selections and records are reused. A repaired selection is
+cached like any complete one.</p></li>
+</ul>
+</section>
+<section id="fixed-unpriced-models-are-no-longer-metered-as-free">
+<h3>Fixed (unpriced models are no longer metered as free)<a class="headerlink" href="#fixed-unpriced-models-are-no-longer-metered-as-free" title="Link to this heading">¶</a></h3>
+<ul class="simple">
+<li><p>LiteLLM prices some model names missing from its pinned catalog (for example
+new reasoning-model names) at $0 instead of failing. Those calls were recorded
+as a known $0.00 with no unknown-cost call, although the run plan already
+listed the model as <code class="docutils literal notranslate"><span class="pre">Price</span> <span class="pre">unknown</span></code>. A zero cost for a model without a catalog
+price is now unknown: the call counts in <code class="docutils literal notranslate"><span class="pre">unknown_cost_calls</span></code> and its cost is
+null. Catalogued models, including free ones, and every positive cost are
+unchanged.</p></li>
+<li><p>Cache impact: none. Cost is not part of any fingerprint or cache key; existing
+records keep their stored cost.</p></li>
+</ul>
+</section>
+<section id="fixed-model-context-windows-applies-to-every-llm-stage">
+<h3>Fixed (<code class="docutils literal notranslate"><span class="pre">model_context_windows</span></code> applies to every LLM stage)<a class="headerlink" href="#fixed-model-context-windows-applies-to-every-llm-stage" title="Link to this heading">¶</a></h3>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">model_context_windows</span></code> reached only the primary extraction client. The page
+and section locators, discovery document review (including escalation),
+reconciliation and the validation judge built their clients without it, so an
+over-window request to a model the runtime does not know was sent and paid
+for. Every stage now passes the run’s windows to its client, and an
+over-window request is refused before it is sent. Audio transcription is
+unchanged: audio requests are not measured.</p></li>
+<li><p>A review refused before sending is a retryable <code class="docutils literal notranslate"><span class="pre">context_window_exceeded</span></code>
+failure and is no longer marked as having unknown usage.</p></li>
+<li><p>Cache impact: none for configs without <code class="docutils literal notranslate"><span class="pre">model_context_windows</span></code> (no shipped
+config sets it). The key is excluded from the discovery completion
+fingerprint, so changing it does not re-run discovery. Locator page
+selections, review grades, judge and reconciliation caches are unchanged.
+Extraction records already included the key, as before.</p></li>
+</ul>
+</section>
+<section id="fixed-page-locator-answer-outcomes-and-non-object-json-answers">
+<h3>Fixed (page-locator answer outcomes and non-object JSON answers)<a class="headerlink" href="#fixed-page-locator-answer-outcomes-and-non-object-json-answers" title="Link to this heading">¶</a></h3>
+<ul class="simple">
+<li><p>Empty, non-JSON, truncated and refused page-locator answers were reported as
+<code class="docutils literal notranslate"><span class="pre">request</span> <span class="pre">failed</span></code>, because the locator did not ask the LLM client to classify
+answer outcomes. They now report <code class="docutils literal notranslate"><span class="pre">response</span> <span class="pre">was</span> <span class="pre">empty</span></code>, <code class="docutils literal notranslate"><span class="pre">response</span> <span class="pre">was</span> <span class="pre">not</span> <span class="pre">a</span> <span class="pre">JSON</span> <span class="pre">object</span></code>, <code class="docutils literal notranslate"><span class="pre">response</span> <span class="pre">was</span> <span class="pre">truncated</span></code> or <code class="docutils literal notranslate"><span class="pre">response</span> <span class="pre">was</span> <span class="pre">refused</span></code>; <code class="docutils literal notranslate"><span class="pre">request</span> <span class="pre">failed</span></code> is
+left for provider failures. A length-terminated or refused answer is now
+rejected even when it parses, instead of counting as “no section” or “no further
+references” and caching that scope as complete.</p></li>
+<li><p>A JSON answer that is not an object, such as an array, is now rejected as
+<code class="docutils literal notranslate"><span class="pre">response_not_json</span></code> with its usage, for every LLM caller. It used to raise an
+internal error, so primary extraction lost the call’s usage and skipped its one
+feedback generation, and discovery review counted it as a route failure and
+stopped using that route for the rest of the run.</p></li>
+<li><p>No prompt, review cache key, locator version or extraction fingerprint changes:
+existing grades, page selections and records are reused.</p></li>
+</ul>
+</section>
+<section id="fixed-scoped-pdf-coverage">
+<h3>Fixed (scoped PDF coverage)<a class="headerlink" href="#fixed-scoped-pdf-coverage" title="Link to this heading">¶</a></h3>
+<ul class="simple">
+<li><p>Selecting only unreadable raster pages no longer promotes their native
+captions to complete evidence via the text-only fallback. The PDF
+representation version changes: existing PDF extraction records and
+automatic PDF page selections miss reuse once (paid when rerun); raw
+OCR caches, non-PDF fingerprints, review prompts and validation rules
+are unchanged.</p></li>
+</ul>
+</section>
 <section id="fixed-run-target-limit-pilots-share-extraction-with-full-runs">
 <h3>Fixed (run –target-limit pilots share extraction with full runs)<a class="headerlink" href="#fixed-run-target-limit-pilots-share-extraction-with-full-runs" title="Link to this heading">¶</a></h3>
 <ul class="simple">
@@ -442,8 +539,13 @@ incomplete-targeting log warning includes it, such as <code class="docutils lite
 <code class="docutils literal notranslate"><span class="pre">2</span> <span class="pre">pages</span> <span class="pre">name</span> <span class="pre">the</span> <span class="pre">target;</span> <span class="pre">pages.auto_locate.max_selected_pages</span> <span class="pre">is</span> <span class="pre">1</span></code>. A document
 whose identity pages alone exceed <code class="docutils literal notranslate"><span class="pre">max_selected_pages</span></code> is held before the paid
 locator call, not after it.</p></li>
+<li><p>Page-locator failures now distinguish missing ranges, malformed bounds,
+out-of-document ranges, request failures and request non-admission with bounded
+reasons. An explicit empty range list remains a valid “no further references”;
+response and exception text is not logged.</p></li>
 <li><p>No prompt, review cache key or locator version changes: existing grades, page
-selections and records are reused. New crawls of a page no longer yield its chrome,
+selections and records are reused; the new failure reasons do not change
+extraction behavior or cache identity. New crawls of a page no longer yield its chrome,
 fragment and self-links; earlier downloads are left in place.</p></li>
 </ul>
 </section>
@@ -1587,6 +1689,12 @@ CLI, YAML config, and JSON-schema-driven extraction.</p>
             <ul>
 <li><a class="reference internal" href="#">Changelog</a><ul>
 <li><a class="reference internal" href="#unreleased">Unreleased</a><ul>
+<li><a class="reference internal" href="#changed-an-unreadable-page-chosen-by-automatic-page-targeting-no-longer-blocks-reuse">Changed (an unreadable page chosen by automatic page targeting no longer blocks reuse)</a></li>
+<li><a class="reference internal" href="#fixed-page-locator-empty-or-non-json-answers-get-one-feedback-generation">Fixed (page-locator empty or non-JSON answers get one feedback generation)</a></li>
+<li><a class="reference internal" href="#fixed-unpriced-models-are-no-longer-metered-as-free">Fixed (unpriced models are no longer metered as free)</a></li>
+<li><a class="reference internal" href="#fixed-model-context-windows-applies-to-every-llm-stage">Fixed (<code class="docutils literal notranslate"><span class="pre">model_context_windows</span></code> applies to every LLM stage)</a></li>
+<li><a class="reference internal" href="#fixed-page-locator-answer-outcomes-and-non-object-json-answers">Fixed (page-locator answer outcomes and non-object JSON answers)</a></li>
+<li><a class="reference internal" href="#fixed-scoped-pdf-coverage">Fixed (scoped PDF coverage)</a></li>
 <li><a class="reference internal" href="#fixed-run-target-limit-pilots-share-extraction-with-full-runs">Fixed (run –target-limit pilots share extraction with full runs)</a></li>
 <li><a class="reference internal" href="#added-per-alias-llm-request-params">Added (per-alias LLM request params)</a></li>
 <li><a class="reference internal" href="#fixed-crawl-chrome-and-fragment-links-malformed-links-targeting-hold-reasons">Fixed (crawl chrome and fragment links, malformed links, targeting hold reasons)</a></li>
