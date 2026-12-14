@@ -17,6 +17,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 
 from rich.console import Console, RenderableType
+from rich.markup import escape
 from rich.panel import Panel
 from rich.table import Column, Table
 from rich import box
@@ -34,11 +35,12 @@ from rich.prompt import Prompt, Confirm
 from rich.syntax import Syntax
 from rich.tree import Tree
 
+from psweep.cli.run_log import TeeConsole
 from psweep.extraction.llm_factory import DEFAULT_MODEL
 
 # Global console instance shared by the whole CLI (and the logging RichHandler,
 # so live displays and log records serialize onto one stream).
-console = Console()
+console = TeeConsole()
 
 # A row is a (key, value) pair; callers may also pass a mapping.
 Row = tuple[str, str]
@@ -220,6 +222,9 @@ class TerminalUI:
             "success": "Success",
             "info": "Info",
         }.get(level, "Message")
+        message = escape(message)
+        details = escape(details) if details is not None else None
+        suggestions = [escape(item) for item in suggestions] if suggestions else None
 
         if compact and not details and not suggestions:
             self.console.print(f"[{color}]{icon}[/{color}] {message}")
@@ -248,6 +253,8 @@ class TerminalUI:
         """Print a single per-item status row (✓ / ⚠ / ✗ + text)."""
         color = self.theme.color_for(level)
         icon = self.theme.icon_for(level)
+        text = escape(text)
+        detail = escape(detail) if detail is not None else None
         line = f"  [{color}]{icon}[/{color}] {text}"
         if detail:
             line += f" [{self.theme.muted}]{detail}[/{self.theme.muted}]"
@@ -255,7 +262,7 @@ class TerminalUI:
 
     def detail(self, text: str) -> None:
         """Print an indented, muted secondary line (sub-detail of an item)."""
-        self.console.print(f"    [{self.theme.muted}]{text}[/{self.theme.muted}]")
+        self.console.print(f"    [{self.theme.muted}]{escape(text)}[/{self.theme.muted}]")
 
     # -- builders: key/value data -----------------------------------------
 
@@ -305,7 +312,7 @@ class TerminalUI:
         event_table = Table(show_header=False, box=None, padding=(0, 1))
         event_table.add_column(title, style=self.theme.muted)
         for event in events:
-            event_table.add_row(event)
+            event_table.add_row(escape(event))
         return Panel(
             event_table,
             title=title,

@@ -10,6 +10,7 @@ from typing import Any
 import click
 
 from psweep import __version__
+from psweep.cli import run_log
 from psweep.cli.commands import domain_option
 from psweep.cli.commands_compile import compile as compile_command
 from psweep.cli.commands_curate import curate
@@ -24,6 +25,7 @@ from psweep.discovery.request_inputs import discovery_request_fields
 from psweep.discovery.targets import TARGET_LIMIT_WITH_FRESH, iter_targets
 from psweep.exceptions import PipelineError
 from psweep.outcomes import EXIT_PARTIAL
+from psweep.cli.ui import get_verbosity
 from psweep.pipeline import (
     _extraction_locator_config,
     build_run_stage_commands,
@@ -156,7 +158,23 @@ def partial_discovery_warning(workspace: Workspace) -> str:
     )
 
 
-@click.group(name="psweep", no_args_is_help=True)
+class _PsweepGroup(click.Group):
+    def main(self, *args, **kwargs):
+        code = 0
+        try:
+            return super().main(*args, **kwargs)
+        except SystemExit as exc:
+            code = exc.code if isinstance(exc.code, int) else (0 if exc.code is None else 1)
+            raise
+        except BaseException as exc:
+            run_log.record_exception(exc)
+            code = 1
+            raise
+        finally:
+            run_log.close_run_log(code, announce=not get_verbosity().is_quiet)
+
+
+@click.group(name="psweep", cls=_PsweepGroup, no_args_is_help=True)
 @click.version_option(__version__, "--version", "-V", prog_name="psweep")
 def cli() -> None:
     """Extract structured data from documents using LLMs and schemas."""
@@ -247,6 +265,8 @@ def run(
         raise click.exceptions.Exit(1) from None
 
     workspace = Workspace(cfg["domain"])  # the override, when given, was applied at load
+    if not validate_config_only:
+        run_log.attach_run_log("run", domain=cfg["domain"], config_path=config_path)
     discovery_enabled = resolve_run_discovery_enabled(config_path)
 
     preflight_commands: list[str] = []
@@ -410,6 +430,7 @@ def run(
     total_stages = len(stage_cmds)
 
     def _announce(index: int, stage_name: str) -> None:
+        run_log.mark(f"stage {index}/{total_stages}: {stage_name}")
         view.phase(
             f"Phase {index}/{total_stages}: {stage_labels.get(stage_name, stage_name.title())}"
         )
@@ -418,9 +439,13 @@ def run(
         if stage_name == "discover" and any(name == "extract" for name, _ in stage_cmds):
             view.warning(partial_discovery_warning(workspace))
 
+    stage_env = run_log.child_env()
     try:
         partial_stages = execute_run_stages(
-            stage_cmds, on_stage=_announce, on_partial=_warn_partial
+            stage_cmds,
+            on_stage=_announce,
+            on_partial=_warn_partial,
+            env=stage_env,
         )
     except PipelineError as exc:
         view.error(str(exc))

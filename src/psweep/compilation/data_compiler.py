@@ -2,9 +2,9 @@
 
 import hashlib
 import json
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
-from collections.abc import Iterator
 
 import pandas as pd
 from jsonschema import ValidationError
@@ -59,7 +59,12 @@ class DataCompiler:
     """
 
     def __init__(
-        self, schema_metadata, inputs: dict[str, Any] | None = None, verbose=True, debug=False
+        self,
+        schema_metadata,
+        inputs: dict[str, Any] | None = None,
+        verbose=True,
+        debug=False,
+        printer: Callable[[str], None] = print,
     ):
         if not schema_metadata:
             raise SchemaMetadataError("DataCompiler requires schema metadata.")
@@ -67,13 +72,14 @@ class DataCompiler:
         self.inputs = inputs or {}
         self.roster = load_roster(self.inputs, schema_metadata)
         self.roster_stats: dict[str, int] | None = None
+        self._printer = printer
         self.verbose = verbose
         self.debug = debug
         self.file_count = 0
         self.total_items = 0
         self.duplicates_removed = 0
         self.flattener = DataFlattener(schema_metadata)
-        self.deduplicator = Deduplicator(schema_metadata=schema_metadata)
+        self.deduplicator = Deduplicator(schema_metadata=schema_metadata, printer=printer)
         self.excel_formatter = ExcelFormatter()
         self.csv_exporter = CsvExporter()
         self.payload_validator = build_schema_validator(schema_metadata.schema)
@@ -187,7 +193,7 @@ class DataCompiler:
             "main_array_key": main,
         }
         if self.verbose:
-            print(f"📋 {schema_info['type']}: {main} ({self.mode} mode)")
+            self._printer(f"📋 {schema_info['type']}: {main} ({self.mode} mode)")
 
         if self.roster is not None:
             if self.reconciliation_policy:
@@ -238,9 +244,11 @@ class DataCompiler:
             df = self.deduplicator.deduplicate(df)
             self.duplicates_removed = before - len(df)
             if self.verbose and self.duplicates_removed:
-                print(f"\n🔄 Removed {self.duplicates_removed} duplicate(s)")
+                self._printer(f"\n🔄 Removed {self.duplicates_removed} duplicate(s)")
         if self.debug:
-            print(f"\n[DEBUG] Shape: {df.shape[0]} rows × {df.shape[1]} columns")  # noqa: RUF001
+            self._printer(
+                f"\n[DEBUG] Shape: {df.shape[0]} rows × {df.shape[1]} columns"  # noqa: RUF001
+            )
         return df, schema_info
 
     def _item_rows(self, records: tuple[tuple[Path, str], ...], main: str) -> pd.DataFrame:

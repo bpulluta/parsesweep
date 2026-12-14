@@ -146,13 +146,14 @@ def test_fingerprint_tracks_compile_contract(setup):
 
 
 @pytest.mark.parametrize("surface", ["pipeline", "cli"])
-def test_empty_extraction_publishes_a_fresh_header_only_table(setup, surface):
+def test_empty_extraction_publishes_a_fresh_header_only_table(setup, surface, monkeypatch):
     from click.testing import CliRunner
 
     from psweep.cli.app import cli
     from psweep.pipeline import compile_extractions, compiled_table_fresh
 
     tmp_path, records, _ = setup
+    monkeypatch.chdir(tmp_path)
     schema, out = tmp_path / "schema.json", tmp_path / "compiled"
 
     def compile_and_check() -> list[str]:

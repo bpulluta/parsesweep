@@ -36,6 +36,7 @@ def test_cli_exit_matches_manifest_at_every_verbosity(
     expected,
 ):
     """Quiet output cannot bypass recorded failure or empty results."""
+    monkeypatch.chdir(tmp_path)
     manifest = tmp_path / "manifest.json"
     manifest.write_text(json.dumps({"status": status, "errors": errors, "notes": []}))
     monkeypatch.setattr(
@@ -48,6 +49,7 @@ def test_cli_exit_matches_manifest_at_every_verbosity(
             curated_dir=None,
             curated_count=0,
             review_index_path=None,
+            status=status,
         ),
     )
     result = CliRunner().invoke(discover, ["--domain", "fixture", "--query", "fixture", *flags])
@@ -61,6 +63,7 @@ def test_cli_exit_matches_manifest_at_every_verbosity(
 @pytest.mark.parametrize("body", ["not json", "[]", "{}"])
 def test_bad_manifest_fails_closed(monkeypatch, tmp_path, body):
     """A missing result contract is not an empty successful manifest."""
+    monkeypatch.chdir(tmp_path)
     manifest = tmp_path / "manifest.json"
     manifest.write_text(body)
     monkeypatch.setattr(
@@ -70,6 +73,7 @@ def test_bad_manifest_fails_closed(monkeypatch, tmp_path, body):
             manifest_path=manifest,
             run_id="fixture",
             documents_dir=tmp_path,
+            status="success",
         ),
     )
     result = CliRunner().invoke(discover, ["--domain", "fixture", "--query", "fixture", "-q"])

@@ -158,7 +158,7 @@ def test_run_warns_before_extraction_only_after_partial_discovery(
         )
     )
 
-    def fake(stages, on_stage=None, on_partial=None):
+    def fake(stages, on_stage=None, on_partial=None, **_kwargs):
         for stage, _ in stages:
             if stage == "discover" and on_partial is not None:
                 on_partial(stage)

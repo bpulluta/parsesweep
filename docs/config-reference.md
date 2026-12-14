@@ -1397,8 +1397,42 @@ outputs/<domain>/
 │                                # documents/, curated/ (latest -> newest run)
 ├── extracted/                   # one JSON record per document + manifests
 ├── compiled/                    # <domain>.csv/.xlsx, run_accounting.json
-└── validated/                   # cells.csv, summary.csv, summary.json, <alias>/
+├── validated/                   # cells.csv, summary.csv, summary.json, <alias>/
+└── logs/                        # one plain-text log per command run
 ```
+
+Each command invocation creates a new
+`YYYYMMDDTHHMMSSffffffZ-<command>.log` file. Logs are never overwritten or
+automatically pruned; delete them by hand when no longer needed. `psweep run`
+writes one combined log for its stages. Logs contain a header and completion
+footer, mirrored output, discovery events, and tracebacks, including events and
+tracebacks under `-q`. `--fresh` and `gc` never touch `logs/`. Errors before
+the domain is known are shown in the terminal only.
+
+**Finding the log for a run.** From a log, `head -5 <log>` shows the command,
+config hash, domain and start time; `grep '^result' <log>` shows stage run IDs
+and manifest paths. To find logs without a completion footer (for example, a
+killed run or a log-write failure that emitted a terminal warning), run:
+
+```bash
+grep -L '^# finished' outputs/<domain>/logs/*.log
+```
+
+From an output ID, find its log with `grep -l <id> outputs/<domain>/logs/*.log`.
+Discovery IDs (`acq-<domain>-<stamp>`) are the `discovered/runs/<run_id>` folder
+names. Extraction IDs (`run://<hex>`) appear in the CSV `Run Id` cell and in
+the `run_manifests/<hex>.manifest.json` filename; search for the part after
+`://`. Compilation IDs (`compile://<stamp>`) match
+`compiled/run_manifests/<stamp>.manifest.json`; the stamp is taken when
+compilation finishes, so it is later than the log filename's stamp. For
+validation, use `run.started_at` in `validated/summary.json`.
+
+A log describes one command invocation. Compilation uses the whole admitted
+extraction set, so its log does not imply that every compiled record came from
+the discovery run in that same log. `--fresh` and `gc` can delete manifests
+named in a log, but the log remains as history. Sharing `compiled/` does not
+include `logs/`; copy a log separately if needed. Logs can contain local paths;
+URL secrets are redacted.
 
 ## Offline verification
 
@@ -1422,6 +1456,7 @@ focused commands and the explicitly opt-in live layer.
 | `LLM_MODEL` (with `LLM_BASE_URL`), `AZURE_OPENAI_MODEL`, `ANTHROPIC_MODEL`, `GEMINI_MODEL`, `OPENAI_MODEL` | The active provider's default model, used when the config names none. If unset, Anthropic uses `claude-haiku-5-5`, Gemini `gemini-3.1-flash-lite`, and every other provider `gpt-4o-mini`; all are priced in the pinned LiteLLM catalog. |
 | `LLM_TIMEOUT` | LLM request timeout (seconds); default 600. |
 | `PSWEEP_MAX_RESPONSE_BYTES` | Streamed-download byte limit. |
+| `PSWEEP_RUN_LOG` | Internal handoff set by `psweep run` for its stages; do not set it. |
 | `REQUESTS_CA_BUNDLE` / `SSL_CERT_FILE` | Approved CA roots. |
 
 TLS verification is always on by default; the `*_SSL_VERIFY`, protected-mode

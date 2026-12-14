@@ -12,8 +12,19 @@ from __future__ import annotations
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
+import logging
 
 _document: ContextVar[str | None] = ContextVar("psweep_document", default=None)
+
+
+class DocumentFormatter(logging.Formatter):
+    """Prefix records with the document they were emitted for, unless they name it."""
+
+    def format(self, record: logging.LogRecord) -> str:
+        """Format the record and add its document prefix when needed."""
+        message = super().format(record)
+        name = current_document()
+        return f"{name}: {message}" if name and name not in message else message
 
 
 def current_document() -> str | None:

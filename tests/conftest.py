@@ -94,3 +94,11 @@ def isolated_test_network(monkeypatch, request):
 
     monkeypatch.setattr(socket.socket, "connect", guarded_connect)
     monkeypatch.setattr(socket.socket, "connect_ex", guarded_connect_ex)
+
+
+@pytest.fixture(autouse=True)
+def close_stray_run_log():
+    yield
+    from psweep.cli import run_log
+
+    run_log.close_run_log(1, announce=False)
