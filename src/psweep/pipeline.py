@@ -37,7 +37,7 @@ from datetime import datetime, UTC
 from uuid import uuid4
 from threading import local
 from pathlib import Path
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 from psweep.config import load_runtime_config_file, resolve_command_config
@@ -2002,6 +2002,7 @@ def execute_run_stages(
     stage_cmds: Sequence[tuple[str, list[str]]],
     on_stage: Callable[[int, str], None] | None = None,
     on_partial: Callable[[str], None] | None = None,
+    env: Mapping[str, str] | None = None,
 ) -> list[str]:
     """Run stage subprocesses in order and return the stages that ended partial.
 
@@ -2009,12 +2010,19 @@ def execute_run_stages(
     stages after it; re-running retries its failed items. ``on_partial`` is
     called with the stage name as soon as a stage ends partial, before the
     next one starts. Any other non-zero exit raises ``PipelineError``.
+    ``env`` overrides the inherited environment for every stage; ``None``
+    preserves subprocess inheritance.
     """
     partial: list[str] = []
     for index, (stage, cmd) in enumerate(stage_cmds, 1):
         if on_stage is not None:
             on_stage(index, stage)
-        returncode = subprocess.run(cmd, check=False).returncode  # noqa: S603 - argv built from sys.executable
+        completed = subprocess.run(  # noqa: S603 - argv built from sys.executable
+            cmd,
+            check=False,
+            env=env,
+        )
+        returncode = completed.returncode
         if returncode == EXIT_PARTIAL:
             partial.append(stage)
             if on_partial is not None:

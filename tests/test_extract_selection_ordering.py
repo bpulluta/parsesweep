@@ -13,8 +13,9 @@ from psweep.cli.main import cli
 
 
 @pytest.fixture
-def controlled_extraction(monkeypatch):
+def controlled_extraction(monkeypatch, tmp_path):
     """Record document work at the mocked model boundary."""
+    monkeypatch.chdir(tmp_path)
     seen: list[str] = []
     config = SimpleNamespace(
         llm_config={

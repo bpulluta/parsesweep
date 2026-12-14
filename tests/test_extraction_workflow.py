@@ -17,6 +17,7 @@ from psweep.pipeline import extract_documents
 @pytest.fixture
 def workflow(tmp_path, monkeypatch):
     """Use a self-contained contract and a controlled provider boundary."""
+    monkeypatch.chdir(tmp_path)
     schema = {
         "$metadata": {
             "extraction": {

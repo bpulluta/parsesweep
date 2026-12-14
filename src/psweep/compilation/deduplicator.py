@@ -5,9 +5,11 @@ Row deduplication for compiled data.
 Intelligently removes truly duplicate rows while preserving unique data.
 """
 
-import pandas as pd
-from typing import Any
 import logging
+from collections.abc import Callable
+from typing import Any
+
+import pandas as pd
 
 from psweep.exceptions import SchemaMetadataError
 from psweep.utils.item_matcher import map_key_fields_to_columns
@@ -52,7 +54,7 @@ class Deduplicator:
     comparison and preserving the most complete row from each duplicate group.
     """
 
-    def __init__(self, schema_metadata):
+    def __init__(self, schema_metadata, printer: Callable[[str], None] = print):
         """
         Initialize deduplicator.
 
@@ -72,6 +74,7 @@ class Deduplicator:
                 "Schema metadata is required as of ParseSweep v2.0."
             )
         self.schema_metadata = schema_metadata
+        self._printer = printer
         self.field_severity_hints = schema_metadata.get_compilation_field_severity_hints()
         # Name-heuristic fallback token sets (built-in defaults unioned with any
         # config-supplied compilation.severity_tokens). Used only when the
@@ -121,7 +124,7 @@ class Deduplicator:
         key_fields = self.schema_metadata.get_deduplication_key_fields()
 
         if not key_fields:
-            print("  ⚠ No key_fields defined in schema - skipping deduplication")
+            self._printer("  ⚠ No key_fields defined in schema - skipping deduplication")
             return df
 
         self._validate_identity_columns(df)
@@ -142,14 +145,14 @@ class Deduplicator:
         if semantic_drops:
             df = df.drop(index=semantic_drops)
             total_dropped = len(rows_to_drop) + len(semantic_drops)
-            print(
+            self._printer(
                 f"  ✓ Removed {len(rows_to_drop)} key-field duplicates + "
                 f"{len(semantic_drops)} approval redundancies ({total_dropped} total)"
             )
         elif rows_to_drop:
-            print(f"  ✓ Removed {len(rows_to_drop)} duplicate entries")
+            self._printer(f"  ✓ Removed {len(rows_to_drop)} duplicate entries")
         else:
-            print("  ✓ No duplicates found")
+            self._printer("  ✓ No duplicates found")
 
         return df
 

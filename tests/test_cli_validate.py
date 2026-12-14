@@ -985,6 +985,7 @@ def run_stages_in_process(monkeypatch) -> list[list[str]]:
 
     Discovery is the seeded curated fixture: its stage is recorded, never executed.
     """
+    monkeypatch.setattr("psweep.cli.run_log.attach_run_log", lambda *_args, **_kwargs: None)
     stages: list[list[str]] = []
 
     def execute(commands, **_callbacks):

@@ -360,7 +360,10 @@ def test_resolve_compilation_output_formats_rejects_invalid_value(schema_path) -
 
 
 @pytest.mark.parametrize("schema_format", [None, "excel"])
-def test_compile_cli_respects_schema_format_and_dual_default(tmp_path, schema_format) -> None:
+def test_compile_cli_respects_schema_format_and_dual_default(
+    tmp_path, monkeypatch, schema_format
+) -> None:
+    monkeypatch.chdir(tmp_path)
     schema_path = tmp_path / "schema.json"
     _write_json(
         schema_path,
@@ -449,7 +452,10 @@ def test_compile_cli_respects_schema_format_and_dual_default(tmp_path, schema_fo
     assert (output_dir / "contracts.xlsx").exists()
 
 
-def test_compile_cli_dry_run_previews_deduplication_without_writing_outputs(tmp_path) -> None:
+def test_compile_cli_dry_run_previews_deduplication_without_writing_outputs(
+    tmp_path, monkeypatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
     schema_path = tmp_path / "schema.json"
     _write_json(
         schema_path,
@@ -556,7 +562,8 @@ def test_compile_cli_dry_run_previews_deduplication_without_writing_outputs(tmp_
     assert not output_dir.exists() or not any(output_dir.iterdir())
 
 
-def test_compile_cli_dry_run_json_report_is_machine_readable(tmp_path) -> None:
+def test_compile_cli_dry_run_json_report_is_machine_readable(tmp_path, monkeypatch) -> None:
+    monkeypatch.chdir(tmp_path)
     schema_path = tmp_path / "schema.json"
     _write_json(
         schema_path,
@@ -668,7 +675,10 @@ def test_compile_cli_dry_run_json_report_is_machine_readable(tmp_path) -> None:
     assert not output_dir.exists() or not any(output_dir.iterdir())
 
 
-def test_compile_cli_dry_run_json_report_can_fail_on_suspicious_threshold(tmp_path) -> None:
+def test_compile_cli_dry_run_json_report_can_fail_on_suspicious_threshold(
+    tmp_path, monkeypatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
     schema_path = tmp_path / "schema.json"
     _write_json(
         schema_path,
