@@ -346,12 +346,13 @@ def test_discover_dry_run_preserves_checkpoint(tmp_path, monkeypatch):
         assert checkpoint_path.exists()
 
 
-def _run_discover_and_capture_request(extra_args, tmp_path):
+def _run_discover_and_capture_request(extra_args, tmp_path, monkeypatch):
     """Invoke `discover` with DiscoveryEngine.run patched to capture the request."""
     from unittest.mock import patch
 
     from psweep.discovery.engine import DiscoveryResult
 
+    monkeypatch.chdir(tmp_path)
     captured = {}
 
     def _fake_run(self, request):
@@ -389,22 +390,23 @@ def _run_discover_and_capture_request(extra_args, tmp_path):
     return result, captured.get("request")
 
 
-def test_discover_defaults_to_skip_existing(tmp_path):
-    result, request = _run_discover_and_capture_request([], tmp_path)
+def test_discover_defaults_to_skip_existing(tmp_path, monkeypatch):
+    result, request = _run_discover_and_capture_request([], tmp_path, monkeypatch)
     assert result.exit_code == 0
     assert request is not None
     assert request.fresh is False
     assert request.retention_documents == "all"
 
 
-def test_discover_fresh_flag_sets_request_fresh(tmp_path):
-    result, request = _run_discover_and_capture_request(["--fresh"], tmp_path)
+def test_discover_fresh_flag_sets_request_fresh(tmp_path, monkeypatch):
+    result, request = _run_discover_and_capture_request(["--fresh"], tmp_path, monkeypatch)
     assert result.exit_code == 0
     assert request is not None
     assert request.fresh is True
 
 
-def test_discover_config_retention_documents_flows_to_request(tmp_path):
+def test_discover_config_retention_documents_flows_to_request(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
     config_path = tmp_path / "run.yaml"
     config_path.write_text(
         """
@@ -453,7 +455,10 @@ discovery:
     assert captured["request"].retention_documents == "none"
 
 
-def test_run_preflight_rejects_none_retention_with_extract_compile(tmp_path, schema_path):
+def test_run_preflight_rejects_none_retention_with_extract_compile(
+    tmp_path, monkeypatch, schema_path
+):
+    monkeypatch.chdir(tmp_path)
     config_path = tmp_path / "run.yaml"
     config_path.write_text(
         f"""
@@ -511,7 +516,8 @@ schema: {schema_path.as_posix()}
     assert "Documents path not found" in result.output
 
 
-def test_discover_target_limit_slices_configured_targets(tmp_path):
+def test_discover_target_limit_slices_configured_targets(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
     config_path = tmp_path / "run.yaml"
     config_path.write_text(
         """
@@ -629,7 +635,8 @@ discovery:
     assert "unknown key 'discovery.retention.unknown'" in _panel_text(result.output)
 
 
-def test_discover_dry_run_flag_flows_to_request(tmp_path):
+def test_discover_dry_run_flag_flows_to_request(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
     config_path = tmp_path / "run.yaml"
     config_path.write_text(
         """

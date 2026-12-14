@@ -48,6 +48,15 @@ def test_workspace_derives_every_stage_dir_from_domain():
     assert not ws.reconciliation_cache.is_relative_to(ws.compiled)
 
 
+def test_workspace_logs_are_outside_stage_dirs():
+    ws = Workspace("demo")
+    assert ws.logs == Path("outputs/demo/logs")
+    assert all(
+        not ws.logs.is_relative_to(stage_dir)
+        for stage_dir in (ws.discovered, ws.extracted, ws.compiled, ws.validated)
+    )
+
+
 @pytest.mark.parametrize("domain", ["", ".", "..", "a/b", "a\\b", "/abs"])
 def test_workspace_rejects_non_directory_names(domain):
     with pytest.raises(ValueError, match="single directory name"):

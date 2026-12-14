@@ -14,8 +14,9 @@ from psweep.cli.main import cli
 
 
 @pytest.fixture
-def controlled_provider(monkeypatch):
+def controlled_provider(monkeypatch, tmp_path):
     """Exercise the real workflow with a controlled model boundary."""
+    monkeypatch.chdir(tmp_path)
     config = SimpleNamespace(
         llm_config={
             "provider": "openai",

@@ -95,6 +95,7 @@ def test_compile_fresh_clears_custom_output_directory(tmp_path: Path, monkeypatc
 
 
 def test_compile_fresh_dry_run_does_not_clear_output_directory(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.chdir(tmp_path)
     _patch_compiler(monkeypatch)
     extracted_dir = tmp_path / "extracted"
     extracted_dir.mkdir(parents=True)
@@ -213,8 +214,10 @@ def test_compile_dry_run_disables_model_and_writes_no_manifest(tmp_path, monkeyp
         assert report["status"] == "dry_run"
         assert report["reconciliation"]["pending"] == 1
         assert report["costs"] == {}
+    else:
+        json.loads(result.output)
     assert not output.exists()
-    assert not (tmp_path / "outputs").exists()
+    assert len(list((tmp_path / "outputs").glob("*/logs/*.log"))) == 1
 
 
 def test_export_failure_preserves_usage_and_records_failed_compile(tmp_path, monkeypatch):

@@ -73,7 +73,8 @@ def _compile(config: Path, records: Path, output: Path, *extra: str):
     )
 
 
-def test_compiled_files_are_named_after_the_domain(tmp_path):
+def test_compiled_files_are_named_after_the_domain(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
     config, records = _workspace(tmp_path)
     output = tmp_path / "compiled"
     result = _compile(config, records, output)
@@ -85,7 +86,8 @@ def test_compiled_files_are_named_after_the_domain(tmp_path):
     ]
 
 
-def test_fresh_removes_stale_outputs_with_old_names(tmp_path):
+def test_fresh_removes_stale_outputs_with_old_names(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
     config, records = _workspace(tmp_path)
     output = tmp_path / "compiled"
     output.mkdir()
@@ -109,7 +111,8 @@ def test_library_compile_uses_the_same_name(tmp_path):
     assert [path.name for path in result.output_files] == ["demo_domain.csv"]
 
 
-def test_roster_dry_run_json_report(tmp_path):
+def test_roster_dry_run_json_report(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
     config, records = _workspace(tmp_path)
     output = tmp_path / "compiled"
     result = _compile(config, records, output, "--dry-run", "--report-format", "json")
@@ -131,7 +134,8 @@ def test_roster_dry_run_json_report(tmp_path):
     assert not output.exists()
 
 
-def test_rows_dry_run_json_report_names_its_mode(tmp_path):
+def test_rows_dry_run_json_report_names_its_mode(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
     config, records = _workspace(tmp_path, roster=False)
     result = _compile(
         config, records, tmp_path / "compiled", "--dry-run", "--report-format", "json"

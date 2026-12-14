@@ -7,7 +7,9 @@ from pathlib import Path
 
 import click
 
+from psweep.cli import run_log
 from psweep.cli.commands import domain_option
+from psweep.workspace import Workspace
 
 
 def _gate_failure(gate: dict) -> str:
@@ -72,6 +74,7 @@ def validate(
         psweep validate --config config/my_domain/run.yaml --sample 100 --seed 1
     """
     from psweep.cli.commands import begin_run
+    from psweep.cli.run_log import attach_run_log
     from psweep.config import (
         RuntimeConfigError,
         load_runtime_config_file,
@@ -90,6 +93,8 @@ def validate(
             resolve_command_config(command="validate", cli_values={}, config_data=config_data)
             view.success("Runtime config validation passed for validate command")
             return
+        resolved_domain = load_runtime_config_file(config_path, domain=domain)["domain"]
+        attach_run_log("validate", domain=resolved_domain, config_path=config_path)
         from psweep.validation import run_validation, write_sample
         from psweep.validation.tables import leaderboard
 
@@ -112,10 +117,14 @@ def validate(
             )
             return
         summary = run_validation(config_path, fresh=fresh, notify=view.info, domain=domain)
+        run_log.record_result(
+            "validate",
+            started_at=summary["run"]["started_at"],
+            summary=Workspace(resolved_domain).validated / "summary.json",
+        )
     except (ValueError, OSError, sqlite3.Error, ParseSweepError) as exc:
         view.error("Validation failed", str(exc))
         raise click.exceptions.Exit(1) from exc
-    domain = load_runtime_config_file(config_path, domain=domain)["domain"]
     if not view.is_quiet:
         view.console.print()
         for line in leaderboard(summary, f"validate {domain}"):

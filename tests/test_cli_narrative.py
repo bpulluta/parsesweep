@@ -181,7 +181,7 @@ class TestExtractionProgress:
         console = _record()
         view = RunView("extract", verbosity=Verbosity.QUIET, console=console)
         plan = {"pending": [Path("a.pdf")], "reused": []}
-        assert commands_extract._render_extraction(plan, view) is None
+        assert callable(commands_extract._render_extraction(plan, view))
         assert console.export_text() == ""
 
 

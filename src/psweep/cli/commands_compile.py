@@ -11,6 +11,7 @@ from typing import Any
 
 import click
 
+from psweep.cli import run_log
 from psweep.cli.commands import domain_option
 from psweep.cli.ui import (
     Verbosity,
@@ -216,6 +217,7 @@ def compile(  # noqa: A001 - public CLI command name
         _resolve_runtime_command_inputs,
         begin_run,
     )
+    from psweep.cli.run_log import attach_run_log
 
     view = begin_run("compile", quiet=quiet, verbose=verbose, debug=debug)
 
@@ -246,6 +248,18 @@ def compile(  # noqa: A001 - public CLI command name
         view.error("Runtime config resolution failed", str(exc))
         sys.exit(1)
 
+    dry_run = resolved_inputs.get("dry_run", dry_run)
+    report_format = resolved_inputs.get("report_format", report_format)
+    emit_json_report = dry_run and report_format.lower() == "json"
+
+    if not validate_config_only:
+        attach_run_log(
+            "compile",
+            domain=resolved_inputs.get("domain"),
+            config_path=config_path,
+            announce=not emit_json_report,
+        )
+
     if show_effective_config and not get_verbosity().is_quiet:
         _print_effective_config("compile", resolved_inputs)
         console.print()
@@ -274,8 +288,6 @@ def compile(  # noqa: A001 - public CLI command name
     extracted_dir = resolved_inputs["extracted_dir"]
     schema = resolved_inputs["schema"]
     output = resolved_inputs["output"]
-    dry_run = resolved_inputs.get("dry_run", dry_run)
-    report_format = resolved_inputs.get("report_format", report_format)
     fail_on_suspicious = resolved_inputs.get("fail_on_suspicious", fail_on_suspicious)
     provenance_policy = (
         str(resolved_inputs.get("provenance_policy", provenance_policy)).strip().lower()
@@ -289,7 +301,6 @@ def compile(  # noqa: A001 - public CLI command name
     output_dir = Path(output)
     base_name = Workspace(resolved_inputs["domain"]).compiled_name
 
-    emit_json_report = dry_run and report_format.lower() == "json"
     try:
         selected = select_compile_inputs(input_dir)
     except ValueError as exc:
@@ -333,11 +344,17 @@ def compile(  # noqa: A001 - public CLI command name
 
     if not emit_json_report:
         view.phase("Analyzing schema structure")
+
+    def print_compile_message(message: str) -> None:
+        if not emit_json_report:
+            console.print(message, markup=False)
+
     compiler = DataCompiler(
         schema_metadata=schema_metadata,
         inputs=resolved_inputs,
         verbose=view.verbosity.shows_detail,
         debug=view.verbosity is Verbosity.DEBUG,
+        printer=print_compile_message,
     )
     compile_started_at = datetime.now(UTC)
     if would_fail_on_provenance and emit_json_report:
@@ -631,17 +648,25 @@ def compile(  # noqa: A001 - public CLI command name
             "admission": selected.summary,
             **(compiler.roster_stats or {}),
         }
-        write_compilation_run_manifest(
+        table_sha256 = artifact_sha256(csv_table) if csv_table.is_file() else None
+        manifest_path = write_compilation_run_manifest(
             output_dir=output_dir,
             schema_id=str(matched_schema),
             mode=compiler.mode,
             stats=compile_stats,
             started_at=compile_started_at,
             build_fingerprint=build_fingerprint,
-            table_sha256=artifact_sha256(csv_table) if csv_table.is_file() else None,
+            table_sha256=table_sha256,
             status=compiler.status,
             costs=compiler.reconciliation_costs or None,
             reconciliation=compiler.reconciliation_stats or None,
+        )
+        run_log.record_result(
+            "compile",
+            status=compiler.status,
+            records=len(df),
+            manifest=manifest_path,
+            table_sha256=table_sha256,
         )
 
         acct_path = output_dir / "run_accounting.json"
@@ -672,10 +697,11 @@ def compile(  # noqa: A001 - public CLI command name
                 )
         sys.exit(exit_code(compiler.status))
 
-    except Exception as exc:  # noqa: BLE001 - CLI boundary: report any failure, then exit non-zero
+    except Exception as exc:
+        manifest_path = None
         if not dry_run:
             try:
-                write_compilation_run_manifest(
+                manifest_path = write_compilation_run_manifest(
                     output_dir=output_dir,
                     schema_id=str(matched_schema),
                     mode=compiler.mode,
@@ -691,9 +717,7 @@ def compile(  # noqa: A001 - public CLI command name
                 logging.getLogger(__name__).warning(
                     "Failed compilation manifest could not be written: %s", manifest_exc
                 )
+            run_log.record_result("compile", status="failed", manifest=manifest_path)
         view.error("Compilation failed", str(exc))
-        if view.verbosity is Verbosity.DEBUG:
-            import traceback
-
-            traceback.print_exc()
+        logging.getLogger(__name__).debug("compile failed", exc_info=True)
         sys.exit(1)

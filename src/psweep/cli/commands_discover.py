@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import json
+import logging
 import sys
 from pathlib import Path
 
 import click
 
+from psweep.cli import run_log
 from psweep.cli.commands import domain_option
 from psweep.cli.dashboard import create_discovery_live_dashboard
 from psweep.cli.ui import (
@@ -22,6 +24,18 @@ from psweep.discovery import DiscoveryEngine, DiscoveryRequest
 from psweep.discovery.models import discovery_exit_code
 from psweep.discovery.eligibility import eligibility_held
 from psweep.discovery.request_inputs import discovery_request_fields
+
+
+def _discovery_error_lines(errors: list[dict]) -> list[str]:
+    """Render discovery errors consistently for the terminal and audit log."""
+    lines = []
+    for error in errors:
+        stage = error.get("stage") or "unknown-stage"
+        if error.get("target_label"):
+            stage = f"{stage} [{error['target_label']}]"
+        message = error.get("message") or error.get("error") or "unknown error"
+        lines.append(f"{stage}: {message}")
+    return lines
 
 
 @click.command()
@@ -114,6 +128,7 @@ def discover(
         _resolve_runtime_command_inputs,
         begin_run,
     )
+    from psweep.cli.run_log import attach_run_log
 
     view = begin_run("discover", quiet=quiet, verbose=verbose, debug=debug)
 
@@ -130,6 +145,13 @@ def discover(
     except RuntimeConfigError as exc:
         view.error("Runtime config resolution failed", str(exc))
         sys.exit(1)
+
+    if not validate_config_only:
+        attach_run_log(
+            "discover",
+            domain=resolved_inputs.get("domain"),
+            config_path=config_path,
+        )
 
     if show_effective_config and not get_verbosity().is_quiet:
         _print_effective_config("discover", resolved_inputs)
@@ -221,12 +243,12 @@ def discover(
         )
 
     def _discover_progress(message: str) -> None:
-        if view.is_quiet:
+        if discover_dashboard is None and not view.is_quiet:
+            print_info(message)
             return
+        run_log.record(message)
         if discover_dashboard is not None:
             discover_dashboard.push_event(message)
-            return
-        print_info(message)
 
     request.progress_callback = _discover_progress
 
@@ -234,20 +256,31 @@ def discover(
     try:
         with view.live(discover_live):
             result = DiscoveryEngine().run(request)
-    except Exception as exc:  # noqa: BLE001 - CLI boundary: report any failure, then exit non-zero
+    except Exception as exc:
         view.error("Discovery failed", str(exc))
-        if view.verbosity is Verbosity.DEBUG:
-            import traceback
-
-            traceback.print_exc()
+        logging.getLogger(__name__).debug("discover failed", exc_info=True)
         sys.exit(1)
 
+    run_log.record_result(
+        "discover",
+        run_id=result.run_id,
+        status=result.status,
+        manifest=result.manifest_path,
+    )
     try:
         manifest_data = json.loads(result.manifest_path.read_text(encoding="utf-8"))
         exit_code = discovery_exit_code(manifest_data)
     except (OSError, ValueError, TypeError) as exc:
         view.error("Cannot validate discovery manifest", str(exc))
         sys.exit(1)
+
+    notes = manifest_data.get("notes") or []
+    errors = manifest_data.get("errors") or []
+    error_lines = _discovery_error_lines(errors)
+    for note in notes:
+        run_log.record(str(note))
+    for line in error_lines:
+        run_log.record(line)
 
     if view.is_quiet:
         click.echo(str(result.manifest_path))
@@ -256,8 +289,6 @@ def discover(
         return
 
     view.phase("Writing discovery index")
-    notes = manifest_data.get("notes") or []
-    errors = manifest_data.get("errors") or []
     held_count = sum(eligibility_held(record) for record in manifest_data.get("downloads", []))
     if errors:
         view.warning(
@@ -290,16 +321,12 @@ def discover(
     view.notes(notes, title="Discovery Notes")
 
     if errors:
-        error_lines = []
-        for error in errors[:5]:
-            stage = error.get("stage") or "unknown-stage"
-            if error.get("target_label"):
-                stage = f"{stage} [{error['target_label']}]"
-            message = error.get("message") or error.get("error") or "unknown error"
-            error_lines.append(f"{stage}: {message}")
+        visible_error_lines = error_lines[:5]
         if len(errors) > 5:
-            error_lines.append(f"... and {len(errors) - 5} more (see manifest for full details)")
-        view.warnings(error_lines)
+            visible_error_lines.append(
+                f"... and {len(errors) - 5} more (see manifest for full details)"
+            )
+        view.warnings(visible_error_lines)
 
     outputs = {"Run folder": str(result.manifest_path.parent)}
     if result.documents_dir.is_dir():

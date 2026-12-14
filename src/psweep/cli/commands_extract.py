@@ -10,6 +10,7 @@ import click
 from dotenv import load_dotenv
 from rich.markup import escape
 
+from psweep.cli import run_log
 from psweep.cli.commands import domain_option
 from psweep.config import RuntimeConfigError
 from psweep.exceptions import ParseSweepError
@@ -27,7 +28,19 @@ def _duration(seconds: float) -> str:
 def _render_extraction(plan, view):
     """Give each running document a live row and a lasting line when it finishes."""
     progress = view.make_progress()
-    if progress is None or not plan["pending"]:
+    if progress is None:
+
+        def record_progress(doc_path, result):
+            if result is None:
+                return
+            if result["success"]:
+                run_log.record(f"ok {doc_path.name}: {result['items']} items")
+            else:
+                run_log.record(f"FAILED {doc_path.name}: {result['error']}")
+
+        return _execute_extraction(plan, on_progress=record_progress)
+        name = escape(doc_path.name)
+    if not plan["pending"]:
         return _execute_extraction(plan)
     if plan["reused"]:
         view.info(
@@ -39,7 +52,6 @@ def _render_extraction(plan, view):
     running = {}
 
     def on_progress(doc_path, result):
-        name = escape(doc_path.name)
         if result is None:
             progress.update(overall, description="Extracting")
             running[doc_path] = progress.documents.add_task(name), time.monotonic()
@@ -50,7 +62,7 @@ def _render_extraction(plan, view):
         if result["success"]:
             view.status("success", f"{name}: {result['items']} items", took)
         else:
-            view.status("error", f"{name}: {escape(result['error'])}", took)
+            view.status("error", f"{name}: {result['error']}", took)
         progress.advance(overall)
 
     with progress:
@@ -196,6 +208,7 @@ def extract(
         _resolve_runtime_command_inputs,
         begin_run,
     )
+    from psweep.cli.run_log import attach_run_log
 
     view = begin_run("extract", quiet=quiet, verbose=verbose, debug=debug)
 
@@ -226,6 +239,13 @@ def extract(
     except RuntimeConfigError as exc:
         view.error("Runtime config resolution failed", str(exc))
         sys.exit(1)
+
+    if not validate_config_only:
+        attach_run_log(
+            "extract",
+            domain=resolved_inputs.get("domain"),
+            config_path=config_path,
+        )
 
     if show_effective_config and not view.is_quiet:
         _print_effective_config("extract", resolved_inputs)
@@ -271,6 +291,13 @@ def extract(
     except (ParseSweepError, OSError, ValueError, TypeError) as exc:
         view.error("Extraction failed", str(exc))
         raise click.exceptions.Exit(1) from exc
+    run_log.record_result(
+        "extract",
+        status=outcome.status,
+        successful=outcome.successful,
+        failed=outcome.failed,
+        manifest=outcome.manifest_path,
+    )
     if view.is_quiet:
         click.echo(str(outcome.manifest_path))
     else:

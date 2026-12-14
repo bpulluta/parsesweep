@@ -68,7 +68,9 @@ def _write_bad_record(path: Path) -> None:
 
 def test_compile_dry_run_json_fails_when_provenance_policy_is_fail(
     tmp_path: Path,
+    monkeypatch,
 ) -> None:
+    monkeypatch.chdir(tmp_path)
     schema_path = tmp_path / "schema.json"
     extracted_dir = tmp_path / "extracted" / "demo"
     _write_min_schema(schema_path)
@@ -100,7 +102,9 @@ def test_compile_dry_run_json_fails_when_provenance_policy_is_fail(
 
 def test_compile_dry_run_json_warn_policy_reports_without_failing(
     tmp_path: Path,
+    monkeypatch,
 ) -> None:
+    monkeypatch.chdir(tmp_path)
     schema_path = tmp_path / "schema.json"
     extracted_dir = tmp_path / "extracted" / "demo"
     _write_min_schema(schema_path)

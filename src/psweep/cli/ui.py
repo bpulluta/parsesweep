@@ -34,11 +34,12 @@ from rich.prompt import Prompt, Confirm
 from rich.syntax import Syntax
 from rich.tree import Tree
 
+from psweep.cli.run_log import TeeConsole
 from psweep.extraction.llm_factory import DEFAULT_MODEL
 
 # Global console instance shared by the whole CLI (and the logging RichHandler,
 # so live displays and log records serialize onto one stream).
-console = Console()
+console = TeeConsole()
 
 # A row is a (key, value) pair; callers may also pass a mapping.
 Row = tuple[str, str]

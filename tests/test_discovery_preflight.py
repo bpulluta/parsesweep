@@ -28,8 +28,9 @@ def _write_config(tmp_path, discovery, **sections):
     return path
 
 
-def test_request_headers_reach_discovery_engine(tmp_path):
+def test_request_headers_reach_discovery_engine(tmp_path, monkeypatch):
     """Configured headers survive the complete CLI-to-request handoff."""
+    monkeypatch.chdir(tmp_path)
     headers = {"User-Agent": "FixtureAgent/1.0", "X-Test": "fixture"}
     config = _write_config(
         tmp_path,
@@ -139,8 +140,9 @@ def test_invalid_values_fail_before_execution(tmp_path, discovery):
 
 
 @pytest.mark.parametrize("validate_only", [False, True])
-def test_empty_discovery_preflight_matches_execution(tmp_path, validate_only):
-    """An empty executable plan fails without calling the engine or writing."""
+def test_empty_discovery_preflight_matches_execution(tmp_path, monkeypatch, validate_only):
+    """An empty executable plan fails before calling the engine or writing discovery outputs."""
+    monkeypatch.chdir(tmp_path)
     config = _write_config(tmp_path, {"runtime": {"max_files": 3}})
     args = ["discover", "--config", str(config), "--fresh", "-q"]
     if validate_only:
@@ -150,7 +152,10 @@ def test_empty_discovery_preflight_matches_execution(tmp_path, validate_only):
     assert invocation.exit_code != 0
     assert "Discovery has nothing to do" in invocation.output
     run.assert_not_called()
-    assert sorted(path.name for path in tmp_path.iterdir()) == ["run.yaml"]
+    expected = ["outputs", "run.yaml"] if not validate_only else ["run.yaml"]
+    assert sorted(path.name for path in tmp_path.iterdir()) == expected
+    if not validate_only:
+        assert len(list((tmp_path / "outputs/demo/logs").glob("*.log"))) == 1
 
 
 @pytest.mark.parametrize(
