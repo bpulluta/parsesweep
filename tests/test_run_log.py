@@ -1065,6 +1065,8 @@ def test_validate_result_logs_summary_path_and_start_time(
     content = next((tmp_path / "outputs/demo/logs").glob("*-validate.log")).read_text(
         encoding="utf-8"
     )
+    assert ("validate demo" in result.output.splitlines()) == (not quiet)
+    assert ("validate demo" in content.splitlines()) == (not quiet)
     assert (
         "result validate started_at=2026-12-14T12:34:56Z "
         "summary=outputs/demo/validated/summary.json"

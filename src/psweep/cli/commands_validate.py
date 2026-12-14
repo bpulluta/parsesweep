@@ -127,7 +127,7 @@ def validate(
         raise click.exceptions.Exit(1) from exc
     if not view.is_quiet:
         view.console.print()
-        for line in leaderboard(summary, f"validate {domain}"):
+        for line in leaderboard(summary, f"validate {resolved_domain}"):
             view.console.print(line, markup=False, highlight=False)
     gate = summary.get("gate")
     if gate and not gate["passed"]:
