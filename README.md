@@ -9,8 +9,8 @@
 
 You give ParseSweep a list of targets (counties, utilities, products, …) and a
 JSON schema of the fields you want. It finds the right documents and returns
-one table with source provenance. Roster outputs include confidence and
-field-level evidence; quoted support comes from evidence fields in your schema.
+one table with source provenance. Roster outputs include field-level
+evidence; quoted support comes from evidence fields in your schema.
 
 - Re-runs reuse verified, unchanged work (`--fresh` forces work again).
 - It previews paid stages and models before running, not a guaranteed bill.
@@ -42,8 +42,8 @@ availability and contents can change.
 
 When compilation succeeds, it creates `outputs/example/compiled/example.csv`
 and `.xlsx`. These are generated outputs, not bundled sample results. The
-columns come from this example's schema and target roster, plus `sources`,
-`confidence` and `evidence`; they are not fixed fields required by ParseSweep.
+columns come from this example's schema and target roster, plus `sources`
+and `evidence`; they are not fixed fields required by ParseSweep.
 Call counts, cost and populated answers depend on downloads, retries and reuse.
 
 ## 3. Use it on your own data

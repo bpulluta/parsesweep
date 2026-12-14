@@ -16,8 +16,7 @@ from psweep.extraction.roster import Roster
 from psweep.extraction.schema_utils import evidence_paths
 
 NA = "NA"
-METADATA_COLUMNS = ("sources", "confidence", "evidence")
-_CONFIDENCE_RANK = {"none": 0, "low": 1, "medium": 2, "high": 3}
+METADATA_COLUMNS = ("sources", "evidence")
 _NUMBER = re.compile(r"[+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?|[+-]?\.\d+")
 
 
@@ -46,9 +45,10 @@ def value_key(value: Any) -> tuple[str, Any]:
     return "text", text.casefold()
 
 
-# Bump when the roster evidence envelope (per-cell keys) changes shape, so older
-# compiled tables are rebuilt. Not a paid-decision or extraction version.
-ROSTER_EVIDENCE_VERSION = 2
+# Bump when the roster output envelope (metadata columns or per-cell evidence keys)
+# changes shape, so older compiled tables are rebuilt. Not a paid-decision or
+# extraction version.
+ROSTER_EVIDENCE_VERSION = 3
 
 
 def citation_evidence(pairs: Iterable[tuple[Any, Any]]) -> dict:
@@ -66,22 +66,21 @@ def url_support(urls: Iterable[Any]) -> int:
     return len({url for url in urls if isinstance(url, str) and url.strip()})
 
 
-def _resolve(candidates: list[dict[str, Any]]) -> tuple[dict, str, list[dict], list[str]]:
+def _resolve(candidates: list[dict[str, Any]]) -> tuple[dict, list[dict], list[str]]:
     """Pick a cell value: agreement wins; on conflict target scope beats shared scope."""
     groups: dict[str, list[dict[str, Any]]] = {}
     for candidate in candidates:
         groups.setdefault(value_key(candidate["value"]), []).append(candidate)
     if len(groups) == 1:
         (chosen,) = groups.values()
-        urls = list(dict.fromkeys(c["url"] for c in chosen))
-        return {}, "high" if len(urls) >= 2 else "medium", chosen, urls
+        return {}, chosen, list(dict.fromkeys(c["url"] for c in chosen))
     preferred = [c for c in candidates if c["scope"] == "target"] or candidates
     ranked = {}
     for candidate in preferred:
         ranked.setdefault(value_key(candidate["value"]), set()).add(candidate["url"])
     best = max(ranked, key=lambda key: len(ranked[key]))
     chosen = groups[best]
-    return {"conflict": True}, "low", chosen, list(dict.fromkeys(c["url"] for c in chosen))
+    return {"conflict": True}, chosen, list(dict.fromkeys(c["url"] for c in chosen))
 
 
 def roster_attributes(metadata, roster: Roster) -> tuple[list[str], set[str]]:
@@ -122,15 +121,12 @@ def evidence_json(evidence: dict) -> str:
     return re.sub(r"[\ud800-\udfff\ufffe\uffff]", lambda m: f"\\u{ord(m[0]):04x}", text)
 
 
-def roster_row(
-    row: dict, extras: dict, sources: Iterable[str], confidence: str, evidence: dict
-) -> dict:
+def roster_row(row: dict, extras: dict, sources: Iterable[str], evidence: dict) -> dict:
     """Assemble the shared roster output envelope around resolver-specific evidence."""
     return {
         **row,
         **extras,
         "sources": "; ".join(dict.fromkeys(url for url in sources if url)) or NA,
-        "confidence": confidence,
         "evidence": evidence_json(evidence),
     }
 
@@ -184,13 +180,13 @@ def compile_roster(
         target_id = identify_target(target, roster.fields)
         extra = roster_extras(target, roster, attributes)
         row = {field: target[field] for field in roster.fields}
-        sources, cell_evidence, confidence = [], {}, "high"
+        sources, cell_evidence = [], {}
         for field in attributes:
             candidates = cells.get((target_id, field))
             if not candidates:
                 row[field] = NA
                 continue
-            flags, level, chosen, urls = _resolve(candidates)
+            flags, chosen, urls = _resolve(candidates)
             conflicts += bool(flags)
             # Cite a quoted, target-scoped source (the AHJ's own page) over a shared listing.
             first = min(chosen, key=lambda c: (not c["quote"], c["scope"] != "target"))
@@ -207,11 +203,8 @@ def compile_roster(
                     citation_evidence((c["url"], c["quote"]) for c in (first, *chosen))
                 )
             sources.extend(urls)
-            confidence = min(confidence, level, key=_CONFIDENCE_RANK.__getitem__)
         with_evidence += bool(cell_evidence)
-        rows.append(
-            roster_row(row, extra, sources, confidence if cell_evidence else "none", cell_evidence)
-        )
+        rows.append(roster_row(row, extra, sources, cell_evidence))
 
     frame = roster_frame(rows, roster, attributes)
     stats = {

@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Removed (roster `confidence` column)
+- Roster-mode tables no longer emit the row-level `confidence` column. It was
+  not a quality score: with reconciliation it read `low` whenever any field in
+  the row needed arbitration, so adding sources made it lower. Per-field
+  `evidence` already carries the useful signals (`support`, `conflict`,
+  `citations` and, with reconciliation, `resolution` and `_reconciliation`).
+- Configs that name `confidence` in `compilation.output.column_order` or
+  `exclude_fields` now fail with the existing unknown-header error; remove the
+  entry. A target roster may now use a `confidence` passthrough column.
+- Cache impact: the roster evidence version is bumped, so existing roster tables
+  recompile once, without LLM calls. Reconciliation decisions, extraction,
+  review and validation-judge caches are unaffected.
+
 ### Added (`Source Document` and `Source URL` columns in rows-mode tables)
 - Rows-mode compiled tables gain two provenance columns read from each
   extraction record: `Source Document` (`document.source_document_id`, the

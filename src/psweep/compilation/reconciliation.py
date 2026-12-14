@@ -432,16 +432,13 @@ class Reconciler:
                 )
         row, ev, urls = {f: target[f] for f in self.roster.fields}, {}, []
         by_id = {o["id"]: o for o in observations}
-        group_support = []
         for unit, fields in self.groups.items():
             chosen = by_id.get(selections.get(unit))
             support = 0
             if chosen:
                 chosen_key = self._key(chosen["item"], fields)
                 agreeing = [o for o in observations if self._key(o["item"], fields) == chosen_key]
-                sources = {o["url"] for o in agreeing}
-                group_support.append(len(sources))  # confidence keeps its marker bookkeeping
-                support = url_support(sources)
+                support = url_support({o["url"] for o in agreeing})
             for field in fields:
                 value = self._value(chosen["item"], field) if chosen else None
                 row[field] = NA if _missing(value) else to_cell(value)
@@ -475,11 +472,7 @@ class Reconciler:
                     u for u in self.groups if selections[u] is None and eligible[u]
                 ],
             }
-        supports = min(group_support, default=0)
-        confidence = (
-            "none" if not urls else "low" if needs else "high" if supports > 1 else "medium"
-        )
-        row = roster_row(row, roster_extras(target, self.roster, self.fields), urls, confidence, ev)
+        row = roster_row(row, roster_extras(target, self.roster, self.fields), urls, ev)
         return row, state, len(disputed), cost
 
     def compile(self, records):

@@ -126,13 +126,12 @@ def test_support_counts_distinct_nonblank_urls(fixture, reconciled, urls, expect
     write, compile_ = fixture
     for index, url in enumerate(urls):
         write(str(index), url)
-    row, cells = compile_(reconciled)
+    _, cells = compile_(reconciled)
     assert cells["answer"]["support"] == expected
     citations = cells["answer"].get("citations", [])
     assert len(citations) == expected
     assert {c["url"] for c in citations} == {url for url in urls if url}
     assert cells["answer"]["value"] == "same"  # URL-less evidence stays usable
-    assert row["confidence"] != "none"
 
 
 def test_plain_arbitration_counts_only_urls_agreeing_with_the_winner(fixture):
@@ -140,10 +139,9 @@ def test_plain_arbitration_counts_only_urls_agreeing_with_the_winner(fixture):
     write("a", "https://example.org/a", value="A")
     write("b", "https://example.org/b", value="A")
     write("c", "https://example.org/c", value="B")
-    row, cells = compile_(False)
+    _, cells = compile_(False)
     assert cells["answer"]["value"] == "A"
     assert cells["answer"]["support"] == 2 and cells["answer"]["conflict"]
-    assert row["confidence"] == "low"
 
 
 def test_reconciliation_counts_the_atomic_unit_not_each_field(fixture):
@@ -163,14 +161,13 @@ def test_content_deduplication_causes_mode_specific_counts(fixture):
     assert compile_(True)[1]["answer"]["support"] == 1
 
 
-def test_abstained_unit_leaves_row_low_despite_a_two_url_populated_cell(fixture):
+def test_abstained_unit_keeps_other_cells_evidence(fixture):
     write, compile_ = fixture
     write("a", "https://example.org/a", value="A", qualifier="one", unrelated="agreed")
     write("b", "https://example.org/b", value="B", qualifier="two", unrelated="agreed")
-    row, cells = compile_(True, False)
+    _, cells = compile_(True, False)
     assert "answer" not in cells
     assert cells["unrelated"]["support"] == 2 and "conflict" not in cells["unrelated"]
-    assert row["confidence"] == "low"
 
 
 def test_support_does_not_change_the_reconciliation_decision_identity(fixture):
