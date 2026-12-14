@@ -707,7 +707,7 @@ middle as <code class="docutils literal notranslate"><span class="pre">head</spa
 record counts the rejection in <code class="docutils literal notranslate"><span class="pre">quality.unverified_quotes</span></code>.</p></li>
 <li><p>In roster mode the cell holds the value and <code class="docutils literal notranslate"><span class="pre">evidence</span></code> keeps its quote and
 source URL; in rows mode the field becomes <code class="docutils literal notranslate"><span class="pre">&lt;field&gt;_value</span></code> and
-<code class="docutils literal notranslate"><span class="pre">&lt;field&gt;_quote</span></code> columns.</p></li>
+<code class="docutils literal notranslate"><span class="pre">&lt;field&gt;_quote</span></code> columns, and the row’s <code class="docutils literal notranslate"><span class="pre">Source</span> <span class="pre">URL</span></code> column holds the URL.</p></li>
 <li><p>The validation judge checks disputed values against their quotes.</p></li>
 </ul>
 <p><code class="docutils literal notranslate"><span class="pre">config/example/schema.json</span></code> has one evidence field next to plain fields.</p>
@@ -1419,7 +1419,10 @@ Adapt them to your schema’s identity rules:</p>
 rows in different jurisdictions must remain separate, include their identifier
 fields in <code class="docutils literal notranslate"><span class="pre">key_fields</span></code> or explicitly declare
 <code class="docutils literal notranslate"><span class="pre">$metadata.identity.deduplication.partition_fields</span></code> using paths in your schema
-(for example <code class="docutils literal notranslate"><span class="pre">[&quot;jurisdiction.state&quot;,</span> <span class="pre">&quot;jurisdiction.county&quot;]</span></code>).
+(for example <code class="docutils literal notranslate"><span class="pre">[&quot;jurisdiction.state&quot;,</span> <span class="pre">&quot;jurisdiction.county&quot;]</span></code>). In rows mode,
+<code class="docutils literal notranslate"><span class="pre">partition_fields</span></code> may also name the <code class="docutils literal notranslate"><span class="pre">Source</span> <span class="pre">Document</span></code> column to keep each
+document’s rows separate, for example when several documents of one target
+each contribute part of its data.
 <code class="docutils literal notranslate"><span class="pre">ignore_fields</span></code> may omit <code class="docutils literal notranslate"><span class="pre">summary</span></code> for a domain that has no summary field.</p>
 </div></blockquote>
 </section>

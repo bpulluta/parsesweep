@@ -50,7 +50,7 @@ Module Contents
 
    .. py:method:: fingerprint(json_dir: pathlib.Path, *, inputs: psweep.compilation.input_provenance.CompileInputs | None = None) -> str
 
-      Build fingerprint: schema, compile overlay, roster, admitted record bytes.
+      Build fingerprint: schema, compile overlay, roster or rows provenance, record bytes.
 
 
 

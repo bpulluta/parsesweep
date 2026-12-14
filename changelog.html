@@ -375,6 +375,24 @@
 and this project adheres to <a class="reference external" href="https://semver.org/spec/v2.0.0.html">Semantic Versioning</a>.</p>
 <section id="unreleased">
 <h2><a class="reference external" href="https://github.com/bpulluta/parsesweep/compare/v2.0.1...HEAD">Unreleased</a><a class="headerlink" href="#unreleased" title="Link to this heading">¶</a></h2>
+<section id="added-source-document-and-source-url-columns-in-rows-mode-tables">
+<h3>Added (<code class="docutils literal notranslate"><span class="pre">Source</span> <span class="pre">Document</span></code> and <code class="docutils literal notranslate"><span class="pre">Source</span> <span class="pre">URL</span></code> columns in rows-mode tables)<a class="headerlink" href="#added-source-document-and-source-url-columns-in-rows-mode-tables" title="Link to this heading">¶</a></h3>
+<ul class="simple">
+<li><p>Rows-mode compiled tables gain two provenance columns read from each
+extraction record: <code class="docutils literal notranslate"><span class="pre">Source</span> <span class="pre">Document</span></code> (<code class="docutils literal notranslate"><span class="pre">document.source_document_id</span></code>, the
+document’s path relative to the extraction input) and <code class="docutils literal notranslate"><span class="pre">Source</span> <span class="pre">URL</span></code>
+(<code class="docutils literal notranslate"><span class="pre">document.source_url</span></code>, blank for manual documents). Like <code class="docutils literal notranslate"><span class="pre">Run</span> <span class="pre">Id</span></code>, they can
+be named in <code class="docutils literal notranslate"><span class="pre">output.column_order</span></code> and <code class="docutils literal notranslate"><span class="pre">exclude_fields</span></code>, duplicate-conflict
+detection ignores them, and they are not scorable validation fields. Roster
+mode is unchanged; it already cites URLs in <code class="docutils literal notranslate"><span class="pre">sources</span></code> and <code class="docutils literal notranslate"><span class="pre">evidence</span></code>.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">identity.deduplication.partition_fields</span></code> may name <code class="docutils literal notranslate"><span class="pre">Source</span> <span class="pre">Document</span></code> so rows
+from different documents of one target are never merged; by default identical
+rows still merge across documents.</p></li>
+<li><p>Cache impact: rows-mode compile fingerprints now include the provenance
+column set, so existing rows-mode tables recompile once, without LLM calls.
+Extraction, review and validation-judge caches are unaffected.</p></li>
+</ul>
+</section>
 <section id="fixed-public-documentation-and-reproducible-examples">
 <h3>Fixed (public documentation and reproducible examples)<a class="headerlink" href="#fixed-public-documentation-and-reproducible-examples" title="Link to this heading">¶</a></h3>
 <ul class="simple">
@@ -1727,6 +1745,7 @@ CLI, YAML config, and JSON-schema-driven extraction.</p>
             <ul>
 <li><a class="reference internal" href="#">Changelog</a><ul>
 <li><a class="reference internal" href="#unreleased">Unreleased</a><ul>
+<li><a class="reference internal" href="#added-source-document-and-source-url-columns-in-rows-mode-tables">Added (<code class="docutils literal notranslate"><span class="pre">Source</span> <span class="pre">Document</span></code> and <code class="docutils literal notranslate"><span class="pre">Source</span> <span class="pre">URL</span></code> columns in rows-mode tables)</a></li>
 <li><a class="reference internal" href="#fixed-public-documentation-and-reproducible-examples">Fixed (public documentation and reproducible examples)</a></li>
 <li><a class="reference internal" href="#fixed-run-accounting-includes-unpriced-discovery-calls">Fixed (run accounting includes unpriced discovery calls)</a></li>
 <li><a class="reference internal" href="#removed-legacy-readers-and-deprecation-notices">Removed (legacy readers and deprecation notices)</a></li>

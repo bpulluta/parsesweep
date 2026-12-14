@@ -1864,6 +1864,16 @@ or schema-inconsistent answers.</p>
 <p>Headers are the schema field’s <code class="docutils literal notranslate"><span class="pre">title</span></code> (or its name); unknown headers fail.
 Row shape (<code class="docutils literal notranslate"><span class="pre">$metadata.compilation.flattening</span></code>) and deduplication keys belong in
 the schema — see <a class="reference internal" href="schemas/best-practices.html"><span class="std std-doc">Schema Authoring</span></a>.</p>
+<p><strong>Rows mode.</strong> Without a roster, compile emits one row per extracted item.
+Provenance columns follow the schema fields: <code class="docutils literal notranslate"><span class="pre">Run</span> <span class="pre">Id</span></code>, <code class="docutils literal notranslate"><span class="pre">Artifact</span> <span class="pre">Id</span></code>,
+<code class="docutils literal notranslate"><span class="pre">Source</span> <span class="pre">Document</span></code> (the document’s path relative to the extraction input, for
+example <code class="docutils literal notranslate"><span class="pre">by_state/colorado/tariff.pdf</span></code>), <code class="docutils literal notranslate"><span class="pre">Source</span> <span class="pre">URL</span></code> (its discovered URL,
+blank for manual documents) and, when extraction recorded errors,
+<code class="docutils literal notranslate"><span class="pre">Error</span> <span class="pre">Count</span></code>, <code class="docutils literal notranslate"><span class="pre">Error</span> <span class="pre">Categories</span></code> and <code class="docutils literal notranslate"><span class="pre">Error</span> <span class="pre">Messages</span></code>. <code class="docutils literal notranslate"><span class="pre">column_order</span></code> and
+<code class="docutils literal notranslate"><span class="pre">exclude_fields</span></code> accept these headers. Deduplication does not compare them, so
+by default identical rows from several documents merge into one row that keeps
+one document’s <code class="docutils literal notranslate"><span class="pre">Source</span> <span class="pre">Document</span></code> and <code class="docutils literal notranslate"><span class="pre">Source</span> <span class="pre">URL</span></code>. To keep each document’s rows,
+name <code class="docutils literal notranslate"><span class="pre">Source</span> <span class="pre">Document</span></code> in <code class="docutils literal notranslate"><span class="pre">$metadata.identity.deduplication.partition_fields</span></code>.</p>
 <p><strong>Roster mode.</strong> When <code class="docutils literal notranslate"><span class="pre">discovery</span></code> declares <code class="docutils literal notranslate"><span class="pre">targets</span></code> and <code class="docutils literal notranslate"><span class="pre">partition_by</span></code>,
 compile emits one row per target in roster order. Agreeing values win; conflicts
 prefer target-scoped sources, then the value backed by most sources; missing
