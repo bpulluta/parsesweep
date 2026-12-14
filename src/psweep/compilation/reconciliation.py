@@ -309,7 +309,8 @@ class Reconciler:
         invalid = bool(observations) and not self._selections_valid(
             defaults, eligible, target, observations
         )
-        needs = bool(disputed) or invalid
+        # Agreeing sources can share an overdue forecast or an outdated stage.
+        needs = bool(disputed) or invalid or ("as_of" in self.policy and bool(observations))
         state, reason, selections, cost = "agreement", "", defaults, {}
         if needs and self.allow_model:
             request = {

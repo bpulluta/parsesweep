@@ -301,6 +301,34 @@ def test_as_of_reaches_prompt_and_identity_only_when_set(setup, as_of):
     assert len(calls) == 2 and reused.reconciliation_stats["cached"] == 1
 
 
+def test_as_of_arbitrates_agreeing_evidence(setup, monkeypatch):
+    records, inputs, calls, write, compiler, *_ = setup
+    write("a", "2021", "forecast")
+    write("b", "2021", "forecast", quote="other supporting words")
+    from psweep.compilation import reconciliation
+
+    build = reconciliation.build_llm_client
+
+    def overdue(*args, **kwargs):
+        client = build()
+        extract = client.extract
+
+        def drop(text, **kw):
+            extract(text, **kw)
+            return {"data": {"selections": {"answer": None}, "reason": "Overdue forecast."}}
+
+        client.extract = drop
+        return client
+
+    monkeypatch.setattr(reconciliation, "build_llm_client", overdue)
+    frame, _ = compiler().compile_from_directory(records)
+    assert not calls and frame.iloc[0]["answer"] == "2021"
+    inputs["reconciliation"]["as_of"] = "2026-12-14"
+    frame, _ = compiler().compile_from_directory(records)
+    assert len(calls) == 1 and calls[0]["as_of"].startswith("Today's date is 2026-12-14.")
+    assert frame.iloc[0]["answer"] == "NA"
+
+
 def test_as_of_today_resolves_once_per_compiler(setup, monkeypatch):
     records, inputs, calls, write, compiler, *_ = setup
     write("a", "A", "unit")
