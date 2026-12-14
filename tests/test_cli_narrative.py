@@ -9,6 +9,7 @@ These lock in the design-system contract established by the UI refactor:
 - command source no longer carries ad-hoc colored markup / ASCII dividers.
 """
 
+from io import StringIO
 import logging
 import re
 from pathlib import Path
@@ -16,7 +17,7 @@ from pathlib import Path
 import pytest
 from rich.console import Console
 
-from psweep.cli import commands_extract
+from psweep.cli import commands_extract, run_log
 from psweep.cli.commands import configure_logging
 from psweep.cli.ui import (
     TerminalUI,
@@ -51,6 +52,36 @@ class TestPrimitives:
         assert UITheme().icon_ok in text
         assert UITheme().icon_err in text
         assert "detail" in text
+
+    def test_dynamic_brackets_are_literal_in_terminal_and_log(self, tmp_path):
+        log_path = tmp_path / "audit.log"
+        line_sink = run_log.LineSink(log_path)
+        console = run_log.TeeConsole(
+            file=StringIO(),
+            record=True,
+            width=100,
+            force_terminal=False,
+        )
+        console.sink = Console(file=line_sink, width=100, force_terminal=False)
+        ui = TerminalUI(console, UITheme())
+
+        ui.message(
+            level="error",
+            message="[ssl: CERTIFICATE_VERIFY_FAILED]",
+            details="[pa, homer city]",
+            suggestions=["[pa, homer city]"],
+        )
+        ui.status_item("warning", "[pa, homer city]", "[ssl: CERTIFICATE_VERIFY_FAILED]")
+        ui.detail("[ssl: CERTIFICATE_VERIFY_FAILED]")
+        console.print(ui.events_panel(["[pa, homer city]"]))
+        line_sink.close()
+
+        terminal = console.export_text()
+        log = log_path.read_text(encoding="utf-8")
+        for output in (terminal, log):
+            assert "[ssl: CERTIFICATE_VERIFY_FAILED]" in output
+            assert "[pa, homer city]" in output
+            assert r"\[" not in output
 
     def test_next_steps_numbered(self):
         console = _record()
@@ -160,6 +191,27 @@ class TestExtractionProgress:
         assert text.index("fast.pdf: 3 items") < text.index(
             "slow.pdf: LLM request failed: timeout [x]"
         )
+
+    def test_bracketed_document_name_is_literal_once_on_status(self, monkeypatch):
+        document = Path("[pa, homer city].pdf")
+        console = _record()
+        view = RunView("extract", verbosity=Verbosity.NORMAL, console=console)
+        progress = view.make_progress()
+        monkeypatch.setattr(view, "make_progress", lambda: progress)
+
+        def execute(_plan, *, on_progress=None):
+            on_progress(document, None)
+            on_progress(document, {"success": True, "items": 2})
+            return "result"
+
+        monkeypatch.setattr(commands_extract, "_execute_extraction", execute)
+        plan = {"pending": [document], "reused": []}
+        assert commands_extract._render_extraction(plan, view) == "result"
+
+        text = console.export_text()
+        status = f"{document.name}: 2 items"
+        assert text.count(status) == 1
+        assert r"\[" not in text
 
     def test_long_names_are_cut_but_never_their_timer(self):
         console = _record(width=70)

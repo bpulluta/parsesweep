@@ -39,7 +39,6 @@ def _render_extraction(plan, view):
                 run_log.record(f"FAILED {doc_path.name}: {result['error']}")
 
         return _execute_extraction(plan, on_progress=record_progress)
-        name = escape(doc_path.name)
     if not plan["pending"]:
         return _execute_extraction(plan)
     if plan["reused"]:
@@ -54,15 +53,18 @@ def _render_extraction(plan, view):
     def on_progress(doc_path, result):
         if result is None:
             progress.update(overall, description="Extracting")
-            running[doc_path] = progress.documents.add_task(name), time.monotonic()
+            running[doc_path] = (
+                progress.documents.add_task(escape(doc_path.name)),
+                time.monotonic(),
+            )
             return
         row, started = running.pop(doc_path)
         progress.documents.remove_task(row)
         took = _duration(time.monotonic() - started)
         if result["success"]:
-            view.status("success", f"{name}: {result['items']} items", took)
+            view.status("success", f"{doc_path.name}: {result['items']} items", took)
         else:
-            view.status("error", f"{name}: {result['error']}", took)
+            view.status("error", f"{doc_path.name}: {result['error']}", took)
         progress.advance(overall)
 
     with progress:

@@ -20,6 +20,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `docs/config-reference.md` for lookup instructions.
 - Cache impact: none (logs feed no fingerprint or reuse decision).
 
+### Fixed (bracketed CLI text)
+- Escape dynamic text at Rich UI message, status, detail and event primitives so
+  bracketed messages and filenames render literally without double escaping.
+
 ### Added (`Source Document` and `Source URL` columns in rows-mode tables)
 - Rows-mode compiled tables gain two provenance columns read from each
   extraction record: `Source Document` (`document.source_document_id`, the
