@@ -6,7 +6,7 @@ import hashlib
 import json
 import sqlite3
 from collections import Counter
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import local
@@ -46,6 +46,22 @@ _SYSTEM = (
     "unknown publication dates do not imply recency. Different phases/entities are not "
     "interchangeable. Abstain where a coherent answer cannot be supported. Explain briefly."
 )
+_AS_OF = (
+    "Today's date is {}. Judge current state as of today. Each observation is current only "
+    "as of its source date. A scheduled or expected date before today that no observation "
+    "confirms as achieved is an unconfirmed past forecast, not an achieved fact."
+)
+
+
+def _iso_date(value):
+    """Canonical ``YYYY-MM-DD`` text for a YAML date or exact ISO date string, else None."""
+    if type(value) is date:
+        return value.isoformat()
+    try:
+        parsed = date.fromisoformat(value)
+    except (TypeError, ValueError):
+        return None
+    return value if parsed.isoformat() == value else None
 
 
 def validate_policy(policy):
@@ -59,6 +75,7 @@ def validate_policy(policy):
         "field_groups",
         "instructions",
         "max_context",
+        "as_of",
     }
     if set(policy) - allowed:
         raise ValueError(
@@ -73,6 +90,8 @@ def validate_policy(policy):
         type(policy["max_context"]) is not int or policy["max_context"] < 1
     ):
         raise ValueError("compilation.reconciliation.max_context must be a positive integer")
+    if "as_of" in policy and policy["as_of"] != "today" and _iso_date(policy["as_of"]) is None:
+        raise ValueError("compilation.reconciliation.as_of must be 'today' or a YYYY-MM-DD date")
     groups = policy.get("field_groups", [])
     if not isinstance(groups, list):
         raise TypeError("compilation.reconciliation.field_groups must be a list")
@@ -92,7 +111,7 @@ def validate_policy(policy):
 
 
 def policy_contract(metadata, inputs, roster):
-    """Check runtime paths against the actual schema; keep behavior out of metadata."""
+    """Check runtime paths against the schema; pin ``as_of`` (``today``: current UTC date) once."""
     policy = inputs.get("reconciliation", {})
     validate_policy(policy)
     if not policy.get("enabled", False):
@@ -112,6 +131,10 @@ def policy_contract(metadata, inputs, roster):
             metadata.resolve_schema_field(policy["source_date_field"], root=metadata.schema)
         except SchemaMetadataError as exc:
             raise ValueError(str(exc)) from exc
+    if "as_of" in policy:
+        as_of = policy["as_of"]
+        resolved = datetime.now(UTC).date().isoformat() if as_of == "today" else _iso_date(as_of)
+        policy = {**policy, "as_of": resolved}
     return policy
 
 
@@ -146,9 +169,9 @@ def _source_date(payload, path):
 class Reconciler:
     """Resolve a bounded target at a time; index original observations on disk."""
 
-    def __init__(self, metadata, inputs, roster, cache_dir, *, allow_model):
+    def __init__(self, metadata, inputs, policy, roster, cache_dir, *, allow_model):
         self.metadata, self.inputs, self.roster = metadata, inputs, roster
-        self.policy = policy_contract(metadata, inputs, roster)
+        self.policy = policy
         self.cache_dir, self.allow_model = Path(cache_dir), allow_model
         from psweep.security import validate_protected_paths
 
@@ -297,6 +320,8 @@ class Reconciler:
                 "schema": {k: v for k, v in self.metadata.schema.items() if k != "$metadata"},
                 "instructions": self.policy.get("instructions", ""),
             }
+            if "as_of" in self.policy:
+                request["as_of"] = _AS_OF.format(self.policy["as_of"])
             key = _digest(
                 {
                     "version": VERSION,
@@ -547,6 +572,8 @@ class Reconciler:
             pending=sum(r[1] == "pending" for r in results),
             cached=sum(r[1] in {"cached", "cached_abstained"} for r in results),
         )
+        if "as_of" in self.policy:
+            stats["as_of"] = self.policy["as_of"]
         costs = {
             k: sum(r[3].get(k, 0) or 0 for r in results)
             for k in (

@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added (reconciliation as-of date)
+- Opt-in `compilation.reconciliation.as_of` accepts `today` or a `YYYY-MM-DD`
+  date. When set, the reconciliation request tells the model today's date, so
+  it can judge current state and past-due scheduled dates as of that date
+  instead of each source's publication. `today` resolves once per compilation
+  to the current UTC date; the date used is recorded as `as_of` in the compile
+  summary and run manifest `reconciliation` stats. Invalid values fail config
+  validation. Extraction and discovery review prompts are unchanged.
+- Cache impact: none unless set. Setting `as_of` changes the compile
+  fingerprint and decision identity, so disputed targets are re-arbitrated
+  once (paid reconciliation calls). A fixed date then stays cached; `today`
+  re-arbitrates disputed targets whenever compilation runs on a new UTC date.
+  Agreeing targets, extraction, review and validation-judge caches are
+  unaffected.
+
 ### Added (`Source Document` and `Source URL` columns in rows-mode tables)
 - Rows-mode compiled tables gain two provenance columns read from each
   extraction record: `Source Document` (`document.source_document_id`, the

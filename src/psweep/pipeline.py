@@ -173,7 +173,7 @@ class CompilationResult:
     deduplicated: bool
     warnings: list[str] = field(default_factory=list)
     status: str = "success"
-    reconciliation: dict[str, int] = field(default_factory=dict)
+    reconciliation: dict[str, Any] = field(default_factory=dict)
     costs: dict[str, Any] = field(default_factory=dict)
 
 
