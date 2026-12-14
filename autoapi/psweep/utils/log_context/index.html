@@ -376,6 +376,18 @@ warning is ambiguous unless it says which document it is about.
 <a class="reference internal" href="#psweep.utils.log_context.document_scope" title="psweep.utils.log_context.document_scope"><code class="xref py py-func docutils literal notranslate"><span class="pre">document_scope()</span></code></a> sets that name for the current context and the CLI log
 formatter prefixes it. Thread pools do not inherit context: submit work
 through <code class="docutils literal notranslate"><span class="pre">contextvars.copy_context().run</span></code> (or wrap it in the scope).</p>
+<section id="classes">
+<h2>Classes<a class="headerlink" href="#classes" title="Link to this heading">¶</a></h2>
+<div class="table-wrapper autosummary longtable docutils container">
+<table class="autosummary longtable docutils align-default">
+<tbody>
+<tr class="row-odd"><td><p><a class="reference internal" href="#psweep.utils.log_context.DocumentFormatter" title="psweep.utils.log_context.DocumentFormatter"><code class="xref py py-obj docutils literal notranslate"><span class="pre">DocumentFormatter</span></code></a></p></td>
+<td><p>Prefix records with the document they were emitted for, unless they name it.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
 <section id="functions">
 <h2>Functions<a class="headerlink" href="#functions" title="Link to this heading">¶</a></h2>
 <div class="table-wrapper autosummary longtable docutils container">
@@ -393,6 +405,30 @@ through <code class="docutils literal notranslate"><span class="pre">contextvars
 </section>
 <section id="module-contents">
 <h2>Module Contents<a class="headerlink" href="#module-contents" title="Link to this heading">¶</a></h2>
+<dl class="py class">
+<dt class="sig sig-object py" id="psweep.utils.log_context.DocumentFormatter">
+<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">psweep.utils.log_context.</span></span><span class="sig-name descname"><span class="pre">DocumentFormatter</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">fmt</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">datefmt</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">style</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'%'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">validate</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">True</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">defaults</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#psweep.utils.log_context.DocumentFormatter" title="Link to this definition">¶</a></dt>
+<dd><p>Bases: <code class="xref py py-obj docutils literal notranslate"><span class="pre">logging.Formatter</span></code></p>
+<p>Prefix records with the document they were emitted for, unless they name it.</p>
+<p>Initialize the formatter with specified format strings.</p>
+<p>Initialize the formatter either with the specified format string, or a
+default as described above. Allow for specialized date formatting with
+the optional datefmt argument. If datefmt is omitted, you get an
+ISO8601-like (or RFC 3339-like) format.</p>
+<p>Use a style parameter of ‘%’, ‘{’ or ‘$’ to specify that you want to
+use one of %-formatting, <code class="xref py py-meth docutils literal notranslate"><span class="pre">str.format()</span></code> (<code class="docutils literal notranslate"><span class="pre">{}</span></code>) formatting or
+<code class="xref py py-class docutils literal notranslate"><span class="pre">string.Template</span></code> formatting in your format string.</p>
+<div class="versionchanged">
+<p><span class="versionmodified changed">Changed in version 3.2: </span>Added the <code class="docutils literal notranslate"><span class="pre">style</span></code> parameter.</p>
+</div>
+<dl class="py method">
+<dt class="sig sig-object py" id="psweep.utils.log_context.DocumentFormatter.format">
+<span class="sig-name descname"><span class="pre">format</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">record</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">logging.LogRecord</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">str</span></span></span><a class="headerlink" href="#psweep.utils.log_context.DocumentFormatter.format" title="Link to this definition">¶</a></dt>
+<dd><p>Format the record and add its document prefix when needed.</p>
+</dd></dl>
+
+</dd></dl>
+
 <dl class="py function">
 <dt class="sig sig-object py" id="psweep.utils.log_context.current_document">
 <span class="sig-prename descclassname"><span class="pre">psweep.utils.log_context.</span></span><span class="sig-name descname"><span class="pre">current_document</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">str</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span></span><a class="headerlink" href="#psweep.utils.log_context.current_document" title="Link to this definition">¶</a></dt>
@@ -468,8 +504,13 @@ through <code class="docutils literal notranslate"><span class="pre">contextvars
           <div class="toc-tree">
             <ul>
 <li><a class="reference internal" href="#">psweep.utils.log_context</a><ul>
+<li><a class="reference internal" href="#classes">Classes</a></li>
 <li><a class="reference internal" href="#functions">Functions</a></li>
 <li><a class="reference internal" href="#module-contents">Module Contents</a><ul>
+<li><a class="reference internal" href="#psweep.utils.log_context.DocumentFormatter"><code class="docutils literal notranslate"><span class="pre">DocumentFormatter</span></code></a><ul>
+<li><a class="reference internal" href="#psweep.utils.log_context.DocumentFormatter.format"><code class="docutils literal notranslate"><span class="pre">DocumentFormatter.format()</span></code></a></li>
+</ul>
+</li>
 <li><a class="reference internal" href="#psweep.utils.log_context.current_document"><code class="docutils literal notranslate"><span class="pre">current_document()</span></code></a></li>
 <li><a class="reference internal" href="#psweep.utils.log_context.document_scope"><code class="docutils literal notranslate"><span class="pre">document_scope()</span></code></a></li>
 </ul>

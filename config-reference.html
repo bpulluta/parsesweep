@@ -2300,9 +2300,38 @@ directory to force that work again.</p>
 │                                # documents/, curated/ (latest -&gt; newest run)
 ├── extracted/                   # one JSON record per document + manifests
 ├── compiled/                    # &lt;domain&gt;.csv/.xlsx, run_accounting.json
-└── validated/                   # cells.csv, summary.csv, summary.json, &lt;alias&gt;/
+├── validated/                   # cells.csv, summary.csv, summary.json, &lt;alias&gt;/
+└── logs/                        # one plain-text log per command run
 </pre></div>
 </div>
+<p>Each command invocation creates a new
+<code class="docutils literal notranslate"><span class="pre">YYYYMMDDTHHMMSSffffffZ-&lt;command&gt;.log</span></code> file. Logs are never overwritten or
+automatically pruned; delete them by hand when no longer needed. <code class="docutils literal notranslate"><span class="pre">psweep</span> <span class="pre">run</span></code>
+writes one combined log for its stages. Logs contain a header and completion
+footer, mirrored output, discovery events, and tracebacks, including events and
+tracebacks under <code class="docutils literal notranslate"><span class="pre">-q</span></code>. <code class="docutils literal notranslate"><span class="pre">--fresh</span></code> and <code class="docutils literal notranslate"><span class="pre">gc</span></code> never touch <code class="docutils literal notranslate"><span class="pre">logs/</span></code>. Errors before
+the domain is known are shown in the terminal only.</p>
+<p><strong>Finding the log for a run.</strong> From a log, <code class="docutils literal notranslate"><span class="pre">head</span> <span class="pre">-5</span> <span class="pre">&lt;log&gt;</span></code> shows the command,
+config hash, domain and start time; <code class="docutils literal notranslate"><span class="pre">grep</span> <span class="pre">'^result'</span> <span class="pre">&lt;log&gt;</span></code> shows stage run IDs
+and manifest paths. To find logs without a completion footer (for example, a
+killed run or a log-write failure that emitted a terminal warning), run:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>grep<span class="w"> </span>-L<span class="w"> </span><span class="s1">'^# finished'</span><span class="w"> </span>outputs/&lt;domain&gt;/logs/*.log
+</pre></div>
+</div>
+<p>From an output ID, find its log with <code class="docutils literal notranslate"><span class="pre">grep</span> <span class="pre">-l</span> <span class="pre">&lt;id&gt;</span> <span class="pre">outputs/&lt;domain&gt;/logs/*.log</span></code>.
+Discovery IDs (<code class="docutils literal notranslate"><span class="pre">acq-&lt;domain&gt;-&lt;stamp&gt;</span></code>) are the <code class="docutils literal notranslate"><span class="pre">discovered/runs/&lt;run_id&gt;</span></code> folder
+names. Extraction IDs (<code class="docutils literal notranslate"><span class="pre">run://&lt;hex&gt;</span></code>) appear in the CSV <code class="docutils literal notranslate"><span class="pre">Run</span> <span class="pre">Id</span></code> cell and in
+the <code class="docutils literal notranslate"><span class="pre">run_manifests/&lt;hex&gt;.manifest.json</span></code> filename; search for the part after
+<code class="docutils literal notranslate"><span class="pre">://</span></code>. Compilation IDs (<code class="docutils literal notranslate"><span class="pre">compile://&lt;stamp&gt;</span></code>) match
+<code class="docutils literal notranslate"><span class="pre">compiled/run_manifests/&lt;stamp&gt;.manifest.json</span></code>; the stamp is taken when
+compilation finishes, so it is later than the log filename’s stamp. For
+validation, use <code class="docutils literal notranslate"><span class="pre">run.started_at</span></code> in <code class="docutils literal notranslate"><span class="pre">validated/summary.json</span></code>.</p>
+<p>A log describes one command invocation. Compilation uses the whole admitted
+extraction set, so its log does not imply that every compiled record came from
+the discovery run in that same log. <code class="docutils literal notranslate"><span class="pre">--fresh</span></code> and <code class="docutils literal notranslate"><span class="pre">gc</span></code> can delete manifests
+named in a log, but the log remains as history. Sharing <code class="docutils literal notranslate"><span class="pre">compiled/</span></code> does not
+include <code class="docutils literal notranslate"><span class="pre">logs/</span></code>; copy a log separately if needed. Logs can contain local paths;
+URL secrets are redacted.</p>
 </section>
 </section>
 <section id="offline-verification">
@@ -2347,7 +2376,10 @@ focused commands and the explicitly opt-in live layer.</p>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">PSWEEP_MAX_RESPONSE_BYTES</span></code></p></td>
 <td><p>Streamed-download byte limit.</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">REQUESTS_CA_BUNDLE</span></code> / <code class="docutils literal notranslate"><span class="pre">SSL_CERT_FILE</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">PSWEEP_RUN_LOG</span></code></p></td>
+<td><p>Internal handoff set by <code class="docutils literal notranslate"><span class="pre">psweep</span> <span class="pre">run</span></code> for its stages; do not set it.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">REQUESTS_CA_BUNDLE</span></code> / <code class="docutils literal notranslate"><span class="pre">SSL_CERT_FILE</span></code></p></td>
 <td><p>Approved CA roots.</p></td>
 </tr>
 </tbody>

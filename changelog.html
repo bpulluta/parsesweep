@@ -375,6 +375,29 @@
 and this project adheres to <a class="reference external" href="https://semver.org/spec/v2.0.0.html">Semantic Versioning</a>.</p>
 <section id="unreleased">
 <h2><a class="reference external" href="https://github.com/bpulluta/parsesweep/compare/v2.0.1...HEAD">Unreleased</a><a class="headerlink" href="#unreleased" title="Link to this heading">¶</a></h2>
+<section id="added-command-audit-logs">
+<h3>Added (command audit logs)<a class="headerlink" href="#added-command-audit-logs" title="Link to this heading">¶</a></h3>
+<ul class="simple">
+<li><p>Each command writes a new plain-text log under <code class="docutils literal notranslate"><span class="pre">outputs/&lt;domain&gt;/logs/</span></code>;
+logs are not overwritten or automatically pruned. <code class="docutils literal notranslate"><span class="pre">psweep</span> <span class="pre">run</span></code> writes one
+combined log for its stages. Logs capture headers, completion footers,
+mirrored output, discovery events, stage result IDs and manifest paths, and
+tracebacks even under <code class="docutils literal notranslate"><span class="pre">-q</span></code>. Errors before the domain is known remain
+terminal-only. <code class="docutils literal notranslate"><span class="pre">--fresh</span></code> and <code class="docutils literal notranslate"><span class="pre">gc</span></code> do not touch logs, though they may remove
+manifests named in them. A log describes one invocation; a compile log covers
+the admitted extraction set. Logs are outside <code class="docutils literal notranslate"><span class="pre">compiled/</span></code> and may contain
+local paths; URL secrets are redacted. See the <code class="docutils literal notranslate"><span class="pre">Outputs</span></code> section of
+<code class="docutils literal notranslate"><span class="pre">docs/config-reference.md</span></code> for lookup instructions.</p></li>
+<li><p>Cache impact: none (logs feed no fingerprint or reuse decision).</p></li>
+</ul>
+</section>
+<section id="fixed-bracketed-cli-text">
+<h3>Fixed (bracketed CLI text)<a class="headerlink" href="#fixed-bracketed-cli-text" title="Link to this heading">¶</a></h3>
+<ul class="simple">
+<li><p>Escape dynamic text at Rich UI message, status, detail and event primitives so
+bracketed messages and filenames render literally without double escaping.</p></li>
+</ul>
+</section>
 <section id="added-source-document-and-source-url-columns-in-rows-mode-tables">
 <h3>Added (<code class="docutils literal notranslate"><span class="pre">Source</span> <span class="pre">Document</span></code> and <code class="docutils literal notranslate"><span class="pre">Source</span> <span class="pre">URL</span></code> columns in rows-mode tables)<a class="headerlink" href="#added-source-document-and-source-url-columns-in-rows-mode-tables" title="Link to this heading">¶</a></h3>
 <ul class="simple">
@@ -1745,6 +1768,8 @@ CLI, YAML config, and JSON-schema-driven extraction.</p>
             <ul>
 <li><a class="reference internal" href="#">Changelog</a><ul>
 <li><a class="reference internal" href="#unreleased">Unreleased</a><ul>
+<li><a class="reference internal" href="#added-command-audit-logs">Added (command audit logs)</a></li>
+<li><a class="reference internal" href="#fixed-bracketed-cli-text">Fixed (bracketed CLI text)</a></li>
 <li><a class="reference internal" href="#added-source-document-and-source-url-columns-in-rows-mode-tables">Added (<code class="docutils literal notranslate"><span class="pre">Source</span> <span class="pre">Document</span></code> and <code class="docutils literal notranslate"><span class="pre">Source</span> <span class="pre">URL</span></code> columns in rows-mode tables)</a></li>
 <li><a class="reference internal" href="#fixed-public-documentation-and-reproducible-examples">Fixed (public documentation and reproducible examples)</a></li>
 <li><a class="reference internal" href="#fixed-run-accounting-includes-unpriced-discovery-calls">Fixed (run accounting includes unpriced discovery calls)</a></li>

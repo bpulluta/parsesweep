@@ -15,6 +15,14 @@ psweep.utils.log_context
 
 
 
+Classes
+-------
+
+.. autoapisummary::
+
+   psweep.utils.log_context.DocumentFormatter
+
+
 Functions
 ---------
 
@@ -26,6 +34,34 @@ Functions
 
 Module Contents
 ---------------
+
+.. py:class:: DocumentFormatter(fmt=None, datefmt=None, style='%', validate=True, *, defaults=None)
+
+   Bases: :py:obj:`logging.Formatter`
+
+
+   Prefix records with the document they were emitted for, unless they name it.
+
+   Initialize the formatter with specified format strings.
+
+   Initialize the formatter either with the specified format string, or a
+   default as described above. Allow for specialized date formatting with
+   the optional datefmt argument. If datefmt is omitted, you get an
+   ISO8601-like (or RFC 3339-like) format.
+
+   Use a style parameter of '%', '{' or '$' to specify that you want to
+   use one of %-formatting, :meth:`str.format` (``{}``) formatting or
+   :class:`string.Template` formatting in your format string.
+
+   .. versionchanged:: 3.2
+      Added the ``style`` parameter.
+
+
+   .. py:method:: format(record: logging.LogRecord) -> str
+
+      Format the record and add its document prefix when needed.
+
+
 
 .. py:function:: current_document() -> str | None
 

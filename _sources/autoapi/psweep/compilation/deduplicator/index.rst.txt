@@ -22,7 +22,7 @@ Classes
 Module Contents
 ---------------
 
-.. py:class:: Deduplicator(schema_metadata)
+.. py:class:: Deduplicator(schema_metadata, printer: collections.abc.Callable[[str], None] = print)
 
    Remove duplicate rows from compiled data.
 

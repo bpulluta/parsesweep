@@ -28,7 +28,7 @@ Functions
 Module Contents
 ---------------
 
-.. py:class:: DataCompiler(schema_metadata, inputs: dict[str, Any] | None = None, verbose=True, debug=False)
+.. py:class:: DataCompiler(schema_metadata, inputs: dict[str, Any] | None = None, verbose=True, debug=False, printer: collections.abc.Callable[[str], None] = print)
 
    Roster mode emits one row per discovery target; otherwise one row per item.
 

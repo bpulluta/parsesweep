@@ -82,6 +82,13 @@ Module Contents
       Internal pointer to the most recent discovery run.
 
 
+   .. py:property:: logs
+      :type: pathlib.Path
+
+
+      Per-invocation logs outside stage dirs, so --fresh and gc never touch them.
+
+
    .. py:property:: reconciliation_cache
       :type: pathlib.Path
 
