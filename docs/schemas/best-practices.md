@@ -309,7 +309,7 @@ are exactly `value` and `quote`:
   record counts the rejection in `quality.unverified_quotes`.
 - In roster mode the cell holds the value and `evidence` keeps its quote and
   source URL; in rows mode the field becomes `<field>_value` and
-  `<field>_quote` columns.
+  `<field>_quote` columns, and the row's `Source URL` column holds the URL.
 - The validation judge checks disputed values against their quotes.
 
 `config/example/schema.json` has one evidence field next to plain fields.
@@ -831,7 +831,10 @@ Adapt them to your schema's identity rules:
 > rows in different jurisdictions must remain separate, include their identifier
 > fields in `key_fields` or explicitly declare
 > `$metadata.identity.deduplication.partition_fields` using paths in your schema
-> (for example `["jurisdiction.state", "jurisdiction.county"]`).
+> (for example `["jurisdiction.state", "jurisdiction.county"]`). In rows mode,
+> `partition_fields` may also name the `Source Document` column to keep each
+> document's rows separate, for example when several documents of one target
+> each contribute part of its data.
 > `ignore_fields` may omit `summary` for a domain that has no summary field.
 
 ### Creating a new regulatory domain schema
