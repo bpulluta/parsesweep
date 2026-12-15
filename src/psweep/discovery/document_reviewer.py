@@ -1178,6 +1178,17 @@ class DocumentReviewer:
 
         def outranks(keep: int, drop: int) -> bool:
             if self._newest_coverage and coverage(drop).keys() & self._newest_coverage:
+                if self._max_per_host:
+                    from urllib.parse import urlsplit
+
+                    keep_host = (
+                        urlsplit(self._record_source_url(primaries[keep])).hostname or ""
+                    ).casefold()
+                    drop_host = (
+                        urlsplit(self._record_source_url(primaries[drop])).hostname or ""
+                    ).casefold()
+                    if keep_host != drop_host:
+                        return False
                 kept = self._freshness_rank(primaries[keep])
                 dropped = self._freshness_rank(primaries[drop])
                 if kept != dropped:
