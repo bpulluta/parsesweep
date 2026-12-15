@@ -418,6 +418,7 @@ def test_target_label_uses_partition_fields_over_passthrough_columns():
 def test_cli_does_not_label_partial_discovery_complete(monkeypatch, tmp_path, with_errors):
     from psweep.cli.commands_discover import discover
 
+    monkeypatch.chdir(tmp_path)
     manifest_path = tmp_path / "manifest.json"
     manifest_path.write_text(
         json.dumps(
@@ -440,6 +441,7 @@ def test_cli_does_not_label_partial_discovery_complete(monkeypatch, tmp_path, wi
             curated_dir=None,
             curated_count=0,
             review_index_path=None,
+            status="partial_failure" if with_errors else "dry_run",
         ),
     )
     result = CliRunner().invoke(

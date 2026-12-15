@@ -20,6 +20,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   recompile once, without LLM calls. Reconciliation decisions, extraction,
   review and validation-judge caches are unaffected.
 
+### Added (reconciliation as-of date)
+- Opt-in `compilation.reconciliation.as_of` accepts `today` or a `YYYY-MM-DD`
+  date. When set, the reconciliation request tells the model today's date, so
+  it can judge current state and past-due scheduled dates as of that date
+  instead of each source's publication. Every target with observations is
+  arbitrated, including targets whose sources agree, because agreeing sources
+  can share an overdue forecast or an outdated stage. `today` resolves once per compilation
+  to the current UTC date; the date used is recorded as `as_of` in the compile
+  summary and run manifest `reconciliation` stats. Invalid values fail config
+  validation. Extraction and discovery review prompts are unchanged.
+- Cache impact: none unless set. Setting `as_of` changes the compile
+  fingerprint and decision identity, so every target with observations is
+  arbitrated once (paid reconciliation calls). A fixed date then stays cached;
+  `today` re-arbitrates those targets whenever compilation runs on a new UTC
+  date. Extraction, review and validation-judge caches are unaffected.
+
+### Added (command audit logs)
+- Each command writes a new plain-text log under `outputs/<domain>/logs/`;
+  logs are not overwritten or automatically pruned. `psweep run` writes one
+  combined log for its stages. Logs capture headers, completion footers,
+  mirrored output, discovery events, stage result IDs and manifest paths, and
+  tracebacks even under `-q`. Errors before the domain is known remain
+  terminal-only. `--fresh` and `gc` do not touch logs, though they may remove
+  manifests named in them. A log describes one invocation; a compile log covers
+  the admitted extraction set. Logs are outside `compiled/` and may contain
+  local paths; URL secrets are redacted. See the `Outputs` section of
+  `docs/config-reference.md` for lookup instructions.
+- Cache impact: none (logs feed no fingerprint or reuse decision).
+
+### Fixed (bracketed CLI text)
+- Escape dynamic text at Rich UI message, status, detail and event primitives so
+  bracketed messages and filenames render literally without double escaping.
+
 ### Added (`Source Document` and `Source URL` columns in rows-mode tables)
 - Rows-mode compiled tables gain two provenance columns read from each
   extraction record: `Source Document` (`document.source_document_id`, the

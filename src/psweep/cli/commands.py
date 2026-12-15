@@ -9,7 +9,6 @@ from typing import Any
 import click
 from click.core import ParameterSource
 from rich.logging import RichHandler
-from rich.markup import escape
 
 from psweep.cli.run_view import RunView
 from psweep.cli.ui import (
@@ -25,7 +24,7 @@ from psweep.config import (
     load_runtime_config_file,
     resolve_command_config,
 )
-from psweep.utils.log_context import current_document
+from psweep.utils.log_context import DocumentFormatter
 
 
 def domain_option(command):
@@ -102,15 +101,6 @@ def _resolve_runtime_command_inputs(
     return result
 
 
-class _DocumentFormatter(logging.Formatter):
-    """Prefix records with the document they were emitted for, unless they name it."""
-
-    def format(self, record: logging.LogRecord) -> str:
-        message = super().format(record)
-        name = current_document()
-        return f"{escape(name)}: {message}" if name and name not in message else message
-
-
 def configure_logging(verbosity: str) -> None:
     """Route log records through a RichHandler on the shared console.
 
@@ -125,9 +115,9 @@ def configure_logging(verbosity: str) -> None:
         show_time=False,
         show_level=debug,
         show_path=debug,
-        markup=True,
+        markup=False,
     )
-    handler.setFormatter(_DocumentFormatter())
+    handler.setFormatter(DocumentFormatter())
     handler.setLevel(level)
     root_logger = logging.getLogger()
     root_logger.handlers.clear()

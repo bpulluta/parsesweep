@@ -1362,7 +1362,7 @@ def test_safety_block_is_terminal_even_with_successful_siblings(reviewed_inputs,
 
     ran = []
 
-    def run(cmd, check=False):
+    def run(cmd, check=False, env=None):
         ran.append(cmd[0])
         return SimpleNamespace(returncode=outcome.exit_code if cmd[0] == "extract" else 0)
 
@@ -1382,7 +1382,7 @@ def test_ordinary_provider_failure_keeps_partial_semantics(reviewed_inputs, monk
     assert (outcome.status, outcome.exit_code) == ("partial_failure", 3)
     ran = []
 
-    def run(cmd, check=False):
+    def run(cmd, check=False, env=None):
         ran.append(cmd[0])
         return SimpleNamespace(returncode=outcome.exit_code if cmd[0] == "extract" else 0)
 

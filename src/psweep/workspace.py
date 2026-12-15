@@ -83,6 +83,11 @@ class Workspace:
         return self.root / ".reconciliation"
 
     @property
+    def logs(self) -> Path:
+        """Per-invocation logs outside stage dirs, so --fresh and gc never touch them."""
+        return self.root / "logs"
+
+    @property
     def compiled_name(self) -> str:
         """Base name of the compiled CSV/XLSX (``<domain>.csv``); the one place it is derived."""
         return self.domain

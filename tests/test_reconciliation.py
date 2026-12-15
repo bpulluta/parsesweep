@@ -2,6 +2,7 @@
 
 import json
 from copy import deepcopy
+from datetime import UTC, date, datetime
 from types import SimpleNamespace
 
 import pytest
@@ -279,6 +280,76 @@ def test_reconciliation_profile_invalidates_compiled_table_and_decision(setup, m
     assert updated.reconciliation_costs["params"] == {"reasoning_effort": "high"}
 
 
+@pytest.mark.parametrize("as_of", ["2026-12-14", date(2026, 12, 14)])
+def test_as_of_reaches_prompt_and_identity_only_when_set(setup, as_of):
+    records, inputs, calls, write, compiler, *_ = setup
+    write("a", "A", "unit")
+    write("b", "B", "other")
+    plain = compiler()
+    unset = plain.fingerprint(records)
+    plain.compile_from_directory(records)
+    assert "as_of" not in calls[-1] and "as_of" not in plain.reconciliation_stats
+    inputs["reconciliation"]["as_of"] = as_of
+    dated = compiler()
+    assert dated.fingerprint(records) != unset
+    dated.compile_from_directory(records)
+    assert len(calls) == 2 and calls[-1]["as_of"].startswith("Today's date is 2026-12-14.")
+    assert dated.reconciliation_stats["as_of"] == "2026-12-14"
+    del inputs["reconciliation"]["as_of"]
+    reused = compiler()
+    reused.compile_from_directory(records)
+    assert len(calls) == 2 and reused.reconciliation_stats["cached"] == 1
+
+
+def test_as_of_arbitrates_agreeing_evidence(setup, monkeypatch):
+    records, inputs, calls, write, compiler, *_ = setup
+    write("a", "2021", "forecast")
+    write("b", "2021", "forecast", quote="other supporting words")
+    from psweep.compilation import reconciliation
+
+    build = reconciliation.build_llm_client
+
+    def overdue(*args, **kwargs):
+        client = build()
+        extract = client.extract
+
+        def drop(text, **kw):
+            extract(text, **kw)
+            return {"data": {"selections": {"answer": None}, "reason": "Overdue forecast."}}
+
+        client.extract = drop
+        return client
+
+    monkeypatch.setattr(reconciliation, "build_llm_client", overdue)
+    frame, _ = compiler().compile_from_directory(records)
+    assert not calls and frame.iloc[0]["answer"] == "2021"
+    inputs["reconciliation"]["as_of"] = "2026-12-14"
+    frame, _ = compiler().compile_from_directory(records)
+    assert len(calls) == 1 and calls[0]["as_of"].startswith("Today's date is 2026-12-14.")
+    assert frame.iloc[0]["answer"] == "NA"
+
+
+def test_as_of_today_resolves_once_per_compiler(setup, monkeypatch):
+    records, inputs, calls, write, compiler, *_ = setup
+    write("a", "A", "unit")
+    write("b", "B", "other")
+    clock = iter([datetime(2026, 12, 14, 23, 59, 59, tzinfo=UTC)])
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, _tz=None):
+            return next(clock, datetime(2026, 12, 15, 0, 0, 1, tzinfo=UTC))
+
+    monkeypatch.setattr("psweep.compilation.reconciliation.datetime", Clock)
+    inputs["reconciliation"]["as_of"] = "today"
+    first = compiler()
+    fingerprint = first.fingerprint(records)
+    first.compile_from_directory(records)
+    assert "2026-12-14" in calls[-1]["as_of"]
+    assert first.reconciliation_stats["as_of"] == "2026-12-14"
+    assert compiler().fingerprint(records) != fingerprint
+
+
 def test_agreement_needs_no_provider_or_cache(setup):
     records, inputs, calls, write, compiler, *_ = setup
     write("a", "same", "unit")
@@ -362,6 +433,29 @@ def test_yaml_policy_is_strict(tmp_path, policy):
     config.write_text(json.dumps({"domain": "fixture", "compilation": {"reconciliation": policy}}))
     with pytest.raises(ValueError):
         load_runtime_config_file(config)
+
+
+@pytest.mark.parametrize(
+    "value,valid",
+    [
+        ("2026-12-14", True),
+        ("today", True),
+        ("'2026-02-30'", False),
+        ("'20261214'", False),
+        ("2026-12-14T00:00:00", False),
+        ("Today", False),
+    ],
+)
+def test_as_of_is_today_or_an_iso_date(tmp_path, value, valid):
+    config = tmp_path / "run.yaml"
+    config.write_text(
+        f"domain: fixture\ncompilation:\n  reconciliation:\n    enabled: true\n    as_of: {value}\n"
+    )
+    if valid:
+        load_runtime_config_file(config)
+    else:
+        with pytest.raises(ValueError, match="as_of must be 'today' or a YYYY-MM-DD date"):
+            load_runtime_config_file(config)
 
 
 def _cells(frame):
