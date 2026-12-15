@@ -1124,8 +1124,9 @@ compilation:
 | `field_groups` | singleton item fields | Disjoint lists of exact main-item field names selected together from one original item. Identity fields cannot be grouped. Structured/evidence values are already indivisible. |
 | `instructions` | generic evidence rules | Domain-authored interpretation guidance, not new fields or generated facts. |
 | `max_context` | `100000` | Character budget for full prompt, competing observations, schema and response contract. Oversized targets remain unresolved; competitors are not silently truncated. |
+| `as_of` | absent | `today` (the current UTC date, resolved once when compilation starts) or a `YYYY-MM-DD` date. Tells the model today's date so it judges current state, and scheduled dates now past without confirmation, as of that date. Every target with observations is arbitrated, including agreeing ones, since agreeing sources can share an overdue forecast. Recorded as `as_of` in the compile summary and manifest `reconciliation` stats. Absent adds nothing to prompts or decision identity. A fixed date keeps decisions reusable; `today` re-arbitrates those targets, with paid calls, when the date changes. |
 
-Agreeing schema-valid answers need no model call. Disputed units or an invalid
+Without `as_of`, agreeing schema-valid answers need no model call. Disputed units or an invalid
 assembled item trigger one logical request per target (transient provider
 retries still apply). The model returns supplied observation IDs or abstains;
 IDs, atomic selections and assembled item constraints are validated before
@@ -1152,7 +1153,7 @@ is support bookkeeping, not certified truth or automatic model confidence.
 
 Verified content-addressed decisions and durable attempt receipts live in
 `.reconciliation/`; identity includes the observations, schema, instructions,
-groups, resolved model/routing and algorithm version. Cached choices are
+groups, any `as_of` date, resolved model/routing and algorithm version. Cached choices are
 revalidated and reused without credentials or new spending; cached abstentions
 remain visibly unresolved. Provider/budget/invalid-answer failures are not
 reused as authoritative decisions. `compile --fresh` replaces exported tables,

@@ -375,6 +375,25 @@
 and this project adheres to <a class="reference external" href="https://semver.org/spec/v2.0.0.html">Semantic Versioning</a>.</p>
 <section id="unreleased">
 <h2><a class="reference external" href="https://github.com/bpulluta/parsesweep/compare/v2.0.1...HEAD">Unreleased</a><a class="headerlink" href="#unreleased" title="Link to this heading">¶</a></h2>
+<section id="added-reconciliation-as-of-date">
+<h3>Added (reconciliation as-of date)<a class="headerlink" href="#added-reconciliation-as-of-date" title="Link to this heading">¶</a></h3>
+<ul class="simple">
+<li><p>Opt-in <code class="docutils literal notranslate"><span class="pre">compilation.reconciliation.as_of</span></code> accepts <code class="docutils literal notranslate"><span class="pre">today</span></code> or a <code class="docutils literal notranslate"><span class="pre">YYYY-MM-DD</span></code>
+date. When set, the reconciliation request tells the model today’s date, so
+it can judge current state and past-due scheduled dates as of that date
+instead of each source’s publication. Every target with observations is
+arbitrated, including targets whose sources agree, because agreeing sources
+can share an overdue forecast or an outdated stage. <code class="docutils literal notranslate"><span class="pre">today</span></code> resolves once per compilation
+to the current UTC date; the date used is recorded as <code class="docutils literal notranslate"><span class="pre">as_of</span></code> in the compile
+summary and run manifest <code class="docutils literal notranslate"><span class="pre">reconciliation</span></code> stats. Invalid values fail config
+validation. Extraction and discovery review prompts are unchanged.</p></li>
+<li><p>Cache impact: none unless set. Setting <code class="docutils literal notranslate"><span class="pre">as_of</span></code> changes the compile
+fingerprint and decision identity, so every target with observations is
+arbitrated once (paid reconciliation calls). A fixed date then stays cached;
+<code class="docutils literal notranslate"><span class="pre">today</span></code> re-arbitrates those targets whenever compilation runs on a new UTC
+date. Extraction, review and validation-judge caches are unaffected.</p></li>
+</ul>
+</section>
 <section id="added-command-audit-logs">
 <h3>Added (command audit logs)<a class="headerlink" href="#added-command-audit-logs" title="Link to this heading">¶</a></h3>
 <ul class="simple">
@@ -1768,6 +1787,7 @@ CLI, YAML config, and JSON-schema-driven extraction.</p>
             <ul>
 <li><a class="reference internal" href="#">Changelog</a><ul>
 <li><a class="reference internal" href="#unreleased">Unreleased</a><ul>
+<li><a class="reference internal" href="#added-reconciliation-as-of-date">Added (reconciliation as-of date)</a></li>
 <li><a class="reference internal" href="#added-command-audit-logs">Added (command audit logs)</a></li>
 <li><a class="reference internal" href="#fixed-bracketed-cli-text">Fixed (bracketed CLI text)</a></li>
 <li><a class="reference internal" href="#added-source-document-and-source-url-columns-in-rows-mode-tables">Added (<code class="docutils literal notranslate"><span class="pre">Source</span> <span class="pre">Document</span></code> and <code class="docutils literal notranslate"><span class="pre">Source</span> <span class="pre">URL</span></code> columns in rows-mode tables)</a></li>

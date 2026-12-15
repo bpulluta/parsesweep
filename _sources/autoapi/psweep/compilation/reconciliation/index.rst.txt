@@ -30,7 +30,7 @@ Functions
 Module Contents
 ---------------
 
-.. py:class:: Reconciler(metadata, inputs, roster, cache_dir, *, allow_model)
+.. py:class:: Reconciler(metadata, inputs, policy, roster, cache_dir, *, allow_model)
 
    Resolve a bounded target at a time; index original observations on disk.
 
@@ -43,7 +43,7 @@ Module Contents
 
 .. py:function:: policy_contract(metadata, inputs, roster)
 
-   Check runtime paths against the actual schema; keep behavior out of metadata.
+   Check runtime paths against the schema; pin ``as_of`` (``today``: current UTC date) once.
 
 
 .. py:function:: resolve_model(policy, inputs)

@@ -1961,10 +1961,14 @@ resolution behavior only in YAML:</p>
 <td><p><code class="docutils literal notranslate"><span class="pre">100000</span></code></p></td>
 <td><p>Character budget for full prompt, competing observations, schema and response contract. Oversized targets remain unresolved; competitors are not silently truncated.</p></td>
 </tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">as_of</span></code></p></td>
+<td><p>absent</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">today</span></code> (the current UTC date, resolved once when compilation starts) or a <code class="docutils literal notranslate"><span class="pre">YYYY-MM-DD</span></code> date. Tells the model today’s date so it judges current state, and scheduled dates now past without confirmation, as of that date. Every target with observations is arbitrated, including agreeing ones, since agreeing sources can share an overdue forecast. Recorded as <code class="docutils literal notranslate"><span class="pre">as_of</span></code> in the compile summary and manifest <code class="docutils literal notranslate"><span class="pre">reconciliation</span></code> stats. Absent adds nothing to prompts or decision identity. A fixed date keeps decisions reusable; <code class="docutils literal notranslate"><span class="pre">today</span></code> re-arbitrates those targets, with paid calls, when the date changes.</p></td>
+</tr>
 </tbody>
 </table>
 </div>
-<p>Agreeing schema-valid answers need no model call. Disputed units or an invalid
+<p>Without <code class="docutils literal notranslate"><span class="pre">as_of</span></code>, agreeing schema-valid answers need no model call. Disputed units or an invalid
 assembled item trigger one logical request per target (transient provider
 retries still apply). The model returns supplied observation IDs or abstains;
 IDs, atomic selections and assembled item constraints are validated before
@@ -1989,7 +1993,7 @@ observations without growing spreadsheet cells past Excel limits. Confidence
 is support bookkeeping, not certified truth or automatic model confidence.</p>
 <p>Verified content-addressed decisions and durable attempt receipts live in
 <code class="docutils literal notranslate"><span class="pre">.reconciliation/</span></code>; identity includes the observations, schema, instructions,
-groups, resolved model/routing and algorithm version. Cached choices are
+groups, any <code class="docutils literal notranslate"><span class="pre">as_of</span></code> date, resolved model/routing and algorithm version. Cached choices are
 revalidated and reused without credentials or new spending; cached abstentions
 remain visibly unresolved. Provider/budget/invalid-answer failures are not
 reused as authoritative decisions. <code class="docutils literal notranslate"><span class="pre">compile</span> <span class="pre">--fresh</span></code> replaces exported tables,
