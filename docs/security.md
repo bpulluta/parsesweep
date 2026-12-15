@@ -47,9 +47,10 @@ Native libraries were refreshed, not comprehensively vulnerability-scanned.
   `PSWEEP_BROWSER_ISOLATED=1` and an executable `PSWEEP_CHROMEDRIVER`.
   This is an operator attestation, not automatic sandbox/network validation.
   Chrome's sandbox stays enabled; drivers are never downloaded at runtime.
-  Chrome and ChromeDriver major versions must match. The browser executable can
-  be set with `PSWEEP_CHROME_BINARY`; standard Chrome/Chromium locations are
-  also discovered. A mismatch fails closed with an explicit version diagnostic.
+  Chrome is located on `PATH` or in its standard macOS application path and
+  pinned for launch. Its major version must equal the `PSWEEP_CHROMEDRIVER`
+  major; a mismatch, or a version that cannot be read, fails closed before
+  Selenium starts.
   Enforce network restrictions outside the browser, including DNS, subresources,
   redirects, and downloads. Browsers are forbidden in protected mode.
 * Model output is data, never a command. Prompt injection can still change

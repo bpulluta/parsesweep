@@ -713,55 +713,155 @@ def test_crawl_browser_sends_the_configured_user_agent(monkeypatch, connector):
     assert {k.lower(): v for k, v in opened[0].items()}["user-agent"] == "Operator/1"
 
 
-def test_chrome_service_requires_matching_major(tmp_path, monkeypatch):
+@pytest.fixture
+def chrome_pair(tmp_path, monkeypatch):
+    """Executable Chrome and ChromeDriver stand-ins whose ``--version`` output is faked."""
     import psweep.discovery.browser as browser_mod
 
-    chrome = tmp_path / "chrome"
-    chrome.touch()
-    chrome.chmod(0o755)
-    driver = tmp_path / "chromedriver"
-    driver.touch()
-    driver.chmod(0o755)
-    monkeypatch.setattr(browser_mod, "_resolve_chrome_binary", lambda: chrome)
-    monkeypatch.setattr(browser_mod, "_chrome_driver_candidates", lambda: [driver])
-    monkeypatch.setattr(browser_mod, "_browser_major", lambda path: 159 if path == chrome else 157)
+    paths = {}
+    for name in ("chrome", "chromedriver"):
+        paths[name] = tmp_path / name
+        paths[name].touch()
+        paths[name].chmod(0o755)
+    outputs = {
+        "chrome": (0, "Google Chrome 159.0.8154.59 \n"),
+        "chromedriver": (0, "ChromeDriver 159.0.8154.59 (feb46ee8)\n"),
+    }
 
-    with pytest.raises(browser_mod.BrowserUnavailableError, match=r"Chrome 159.*ChromeDriver"):
-        browser_mod._resolve_chrome_service()
+    def fake_run(argv, **_kwargs):
+        result = outputs[next(n for n, p in paths.items() if str(p) == argv[0])]
+        if isinstance(result, Exception):
+            raise result
+        code, stdout = result
+        return browser_mod.subprocess.CompletedProcess(argv, code, stdout, "")
+
+    monkeypatch.setattr(browser_mod.subprocess, "run", fake_run)
+    monkeypatch.setenv("PSWEEP_CHROMEDRIVER", str(paths["chromedriver"]))
+    return SimpleNamespace(paths=paths, outputs=outputs)
 
 
-def test_chrome_service_accepts_matching_major(tmp_path, monkeypatch):
+def test_chrome_service_binds_the_checked_driver(chrome_pair):
     import psweep.discovery.browser as browser_mod
 
-    chrome = tmp_path / "chrome"
-    chrome.touch()
-    chrome.chmod(0o755)
-    driver = tmp_path / "chromedriver"
-    driver.touch()
-    driver.chmod(0o755)
-    monkeypatch.setattr(browser_mod, "_resolve_chrome_binary", lambda: chrome)
-    monkeypatch.setattr(browser_mod, "_chrome_driver_candidates", lambda: [driver])
-    monkeypatch.setattr(browser_mod, "_browser_major", lambda _path: 159)
+    service = browser_mod._resolve_chrome_service(chrome_pair.paths["chrome"])
 
-    service = browser_mod._resolve_chrome_service()
-
-    assert service.path == str(driver)
+    assert service.path == str(chrome_pair.paths["chromedriver"])
 
 
-def test_chrome_binary_and_driver_environment_override(tmp_path, monkeypatch):
+def test_chrome_service_rejects_mismatched_major(chrome_pair):
     import psweep.discovery.browser as browser_mod
 
-    chrome = tmp_path / "chrome"
+    chrome_pair.outputs["chromedriver"] = (0, "ChromeDriver 157.0.8103.78 (4b3d0dab)\n")
+
+    with pytest.raises(
+        browser_mod.BrowserUnavailableError, match=r"Chrome 159 .*ChromeDriver 157 .*differ"
+    ):
+        browser_mod._resolve_chrome_service(chrome_pair.paths["chrome"])
+
+
+@pytest.mark.parametrize("driver", [None, "", "missing", "directory"])
+def test_chrome_service_requires_an_installed_driver(chrome_pair, monkeypatch, tmp_path, driver):
+    import psweep.discovery.browser as browser_mod
+
+    (tmp_path / "directory").mkdir()
+    if driver is None:
+        monkeypatch.delenv("PSWEEP_CHROMEDRIVER")
+    else:
+        monkeypatch.setenv("PSWEEP_CHROMEDRIVER", str(tmp_path / driver) if driver else "")
+
+    with pytest.raises(browser_mod.BrowserUnavailableError, match="PSWEEP_CHROMEDRIVER must name"):
+        browser_mod._resolve_chrome_service(chrome_pair.paths["chrome"])
+
+
+@pytest.mark.parametrize("failure", ["exit", "garbage", "timeout", "oserror"])
+@pytest.mark.parametrize(
+    ("product", "label"), [("chrome", "Chrome"), ("chromedriver", "ChromeDriver")]
+)
+def test_chrome_service_fails_closed_on_unreadable_version(chrome_pair, product, label, failure):
+    import psweep.discovery.browser as browser_mod
+
+    chrome_pair.outputs[product] = {
+        "exit": (1, "ChromeDriver 159.0.1.2\n"),
+        "garbage": (0, "libstdc++.so.6: GLIBCXX_3.4.29 not found\n"),
+        "timeout": browser_mod.subprocess.TimeoutExpired("version", 5),
+        "oserror": OSError("exec format error"),
+    }[failure]
+
+    with pytest.raises(
+        browser_mod.BrowserUnavailableError, match=f"Cannot determine {label} version"
+    ):
+        browser_mod._resolve_chrome_service(chrome_pair.paths["chrome"])
+
+
+@pytest.mark.parametrize(
+    ("stdout", "major"),
+    [
+        ("Google Chrome 159.0.8154.59 \n", 159),
+        ("Google Chrome for Testing 159.0.8154.59\n", 159),
+        ("Chromium 134.0.6998.35 built on Debian GNU/Linux 12, running on Debian 12\n", 134),
+        ("ChromeDriver 157.0.8103.78 (4b3d0dab)\n", 157),
+    ],
+)
+def test_executable_major_reads_supported_version_formats(chrome_pair, stdout, major):
+    import psweep.discovery.browser as browser_mod
+
+    chrome_pair.outputs["chrome"] = (0, stdout)
+
+    assert browser_mod._executable_major(chrome_pair.paths["chrome"], "Chrome") == major
+
+
+def test_chrome_binary_resolution_is_hermetic_and_fails_closed(tmp_path, monkeypatch):
+    import psweep.discovery.browser as browser_mod
+
+    chrome = tmp_path / "chromium"
     chrome.touch()
     chrome.chmod(0o755)
-    driver = tmp_path / "chromedriver"
-    driver.touch()
-    driver.chmod(0o755)
-    monkeypatch.setenv("PSWEEP_CHROME_BINARY", str(chrome))
-    monkeypatch.setenv("PSWEEP_CHROMEDRIVER", str(driver))
+    monkeypatch.setattr(browser_mod, "_MACOS_CHROME", ())
+    monkeypatch.setattr(browser_mod.shutil, "which", lambda _name: None)
+    with pytest.raises(browser_mod.BrowserUnavailableError, match="executable not found"):
+        browser_mod._resolve_chrome_binary()
 
+    monkeypatch.setattr(
+        browser_mod.shutil, "which", lambda name: str(chrome) if name == "chromium" else None
+    )
     assert browser_mod._resolve_chrome_binary() == chrome
-    assert browser_mod._chrome_driver_candidates()[0] == driver
+
+    monkeypatch.setattr(browser_mod.shutil, "which", lambda _name: None)
+    monkeypatch.setattr(browser_mod, "_MACOS_CHROME", (str(chrome),))
+    assert browser_mod._resolve_chrome_binary() == chrome
+
+
+def test_browser_session_launches_the_checked_binary_and_driver(chrome_pair, monkeypatch):
+    from selenium import webdriver
+
+    import psweep.discovery.browser as browser_mod
+
+    launched = {}
+
+    class FakeChrome:
+        def __init__(self, *, service, options):
+            launched.update(service=service, options=options)
+
+        def execute_cdp_cmd(self, *_args):
+            return {}
+
+        def set_page_load_timeout(self, _seconds):
+            return None
+
+    resolved = []
+    monkeypatch.setenv("PSWEEP_BROWSER_ISOLATED", "1")
+    monkeypatch.setattr(webdriver, "Chrome", FakeChrome)
+    monkeypatch.setattr(
+        browser_mod,
+        "_resolve_chrome_binary",
+        lambda: resolved.append("chrome") or chrome_pair.paths["chrome"],
+    )
+
+    browser_mod.BrowserSession()._start()
+
+    assert resolved == ["chrome"]
+    assert launched["options"].binary_location == str(chrome_pair.paths["chrome"])
+    assert launched["service"].path == str(chrome_pair.paths["chromedriver"])
 
 
 def test_browser_session_user_agent_follows_request_headers():
