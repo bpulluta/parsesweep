@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed (browser driver compatibility)
+- Headless browser discovery now pins the Chrome/Chromium it resolved (on
+  `PATH` or the standard macOS application path) and refuses to start unless
+  that browser and the explicit `PSWEEP_CHROMEDRIVER` report the same major
+  version. A missing driver, an unreadable version, or a mismatch fails closed
+  with a diagnostic naming both executables and versions instead of a Selenium
+  session-creation error. No driver or browser is discovered elsewhere or
+  downloaded at runtime.
+- Cache impact: no extraction, review or reconciliation cache key changes.
+  Browser-rendered document text replaces a downloaded JS shell, so a later
+  review/extraction regrade is possible only for the affected documents.
+
 ### Removed (roster `confidence` column)
 - Roster-mode tables no longer emit the row-level `confidence` column. It was
   not a quality score: with reconciliation it read `low` whenever any field in

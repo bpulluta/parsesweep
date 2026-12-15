@@ -21,6 +21,8 @@ import contextlib
 import time
 import os
 import re
+import shutil
+import subprocess  # noqa: S404 - operator-provisioned browser executable
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Self
@@ -62,14 +64,53 @@ def browser_available() -> bool:
     return True
 
 
-def _resolve_chrome_service() -> Any:
-    """Require a pre-provisioned driver; never download executable code at runtime."""
+_CHROME_COMMANDS = ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser")
+_MACOS_CHROME = (
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    "/Applications/Chromium.app/Contents/MacOS/Chromium",
+)
+_VERSION_OUTPUT = re.compile(r"Chrom\w*\D*(\d+)\.")
+
+
+def _resolve_chrome_binary() -> Path:
+    """Locate the installed Chrome/Chromium that Selenium must launch."""
+    found = [shutil.which(name) for name in _CHROME_COMMANDS]
+    for candidate in (*found, *_MACOS_CHROME):
+        if candidate and Path(candidate).is_file() and os.access(candidate, os.X_OK):
+            return Path(candidate)
+    raise BrowserUnavailableError("Google Chrome or Chromium executable not found")
+
+
+def _executable_major(path: Path, product: str) -> int:
+    """Return the major version that an installed Chrome or ChromeDriver reports."""
+    match = None
+    with contextlib.suppress(OSError, subprocess.TimeoutExpired):
+        completed = subprocess.run(  # noqa: S603 - fixed argv, no shell
+            [str(path), "--version"], capture_output=True, text=True, timeout=5, check=False
+        )
+        if completed.returncode == 0:
+            match = _VERSION_OUTPUT.search(completed.stdout)
+    if match is None:
+        raise BrowserUnavailableError(f"Cannot determine {product} version: {path}")
+    return int(match.group(1))
+
+
+def _resolve_chrome_service(chrome: Path) -> Any:
+    """Bind Selenium to the operator's ChromeDriver once its major matches *chrome*."""
     from selenium.webdriver.chrome.service import Service
 
-    driver = os.environ.get("PSWEEP_CHROMEDRIVER", "")
-    if not driver or not Path(driver).is_file() or not os.access(driver, os.X_OK):
+    configured = os.environ.get("PSWEEP_CHROMEDRIVER", "")
+    driver = Path(configured).absolute()
+    if not configured or not driver.is_file() or not os.access(driver, os.X_OK):
         raise BrowserUnavailableError("PSWEEP_CHROMEDRIVER must name an installed executable")
-    return Service(driver)
+    chrome_major = _executable_major(chrome, "Chrome")
+    driver_major = _executable_major(driver, "ChromeDriver")
+    if chrome_major != driver_major:
+        raise BrowserUnavailableError(
+            f"Chrome {chrome_major} ({chrome}) and ChromeDriver {driver_major} ({driver}) "
+            f"major versions differ; set PSWEEP_CHROMEDRIVER to a ChromeDriver {chrome_major}"
+        )
+    return Service(str(driver))
 
 
 class BrowserSession:
@@ -112,7 +153,10 @@ class BrowserSession:
         from selenium import webdriver
         from selenium.webdriver.chrome.options import Options
 
+        chrome = _resolve_chrome_binary()
+        service = _resolve_chrome_service(chrome)
         opts = Options()
+        opts.binary_location = str(chrome)
         if self._headless:
             opts.add_argument("--headless=new")
         for arg in (
@@ -126,7 +170,7 @@ class BrowserSession:
         opts.add_experimental_option("useAutomationExtension", False)
 
         try:
-            self._driver = webdriver.Chrome(service=_resolve_chrome_service(), options=opts)
+            self._driver = webdriver.Chrome(service=service, options=opts)
         except Exception as exc:
             msg = f"Failed to start Chrome for browser discovery: {exc}"
             raise BrowserUnavailableError(msg) from exc
