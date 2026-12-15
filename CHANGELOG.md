@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added (newest coverage labels)
+- Opt-in `document_review.newest_coverage` selects the newest dated, verified
+  primary at the best grade tier for listed coverage labels before normal
+  coverage selection. This supports time-varying evidence without favoring
+  undated records or changing review prompts.
+- Cache impact: review grades and review cache keys are unchanged; selection is
+  recomputed from cached grades. A changed selection may require extraction of
+  newly selected documents.
+
 ### Removed (roster `confidence` column)
 - Roster-mode tables no longer emit the row-level `confidence` column. It was
   not a quality score: with reconciliation it read `low` whenever any field in

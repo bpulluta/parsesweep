@@ -9,11 +9,21 @@ from typing import Any
 from .targets import TARGET_INPUT_FIELDS, render_target_template
 
 
+def normalize_newest_coverage(value: object) -> list[str] | None:
+    """Narrow dynamically loaded freshness labels before policy validation."""
+    if value is None:
+        return None
+    if not isinstance(value, list) or any(not isinstance(label, str) for label in value):
+        raise ValueError("newest_coverage must list distinct labels defined in coverage")
+    return value
+
+
 def validate_review_policy(
     context_fields: list[str] | None,
     coverage: dict[str, str] | None,
     *,
     prefer_newest: object = False,
+    newest_coverage: object = None,
 ) -> None:
     """Check metadata hints, coverage labels and selection mode before provider setup."""
     if type(prefer_newest) is not bool:
@@ -40,6 +50,14 @@ def validate_review_policy(
         )
     ):
         raise ValueError("coverage must map simple labels to nonempty descriptions")
+    newest_labels = normalize_newest_coverage(newest_coverage)
+    if newest_labels is not None and (
+        not newest_labels
+        or len(set(newest_labels)) != len(newest_labels)
+        or coverage is None
+        or any(label not in coverage for label in newest_labels)
+    ):
+        raise ValueError("newest_coverage must list distinct labels defined in coverage")
 
 
 def render_review_scope(

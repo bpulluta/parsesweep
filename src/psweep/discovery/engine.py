@@ -4218,6 +4218,7 @@ class DiscoveryEngine:
             coverage=review_cfg.get("coverage"),
             escalate_model=review_cfg.get("escalate_model"),
             prefer_newest=review_cfg.get("prefer_newest", DEFAULT_REVIEW_PREFER_NEWEST),
+            newest_coverage=review_cfg.get("newest_coverage"),
             attempt_budget=attempt_budget,
             max_per_host_per_target=max_per_host_per_target,
         )

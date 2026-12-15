@@ -25,6 +25,20 @@ def test_invalid_prefer_newest_rejected(prefer_newest, coverage):
         validate_review_policy([], coverage, prefer_newest=prefer_newest)
 
 
+@pytest.mark.parametrize(
+    "newest_coverage",
+    [[], "status", {}, ["missing"], ["status", "status"], [1], [["status"]]],
+)
+def test_invalid_newest_coverage_rejected(newest_coverage):
+    with pytest.raises(ValueError, match="newest_coverage"):
+        validate_review_policy([], {"status": "current status"}, newest_coverage=newest_coverage)
+
+
+def test_newest_coverage_requires_coverage():
+    with pytest.raises(ValueError, match="newest_coverage"):
+        validate_review_policy([], None, newest_coverage=["status"])
+
+
 def test_scope_binding_streams_and_does_not_mutate_templates():
     coverage = {"history": "History for {asset} at {location?}"}
     targets = iter([{"asset": "A", "location": None}, {"asset": "B", "location": "Bay 2"}])

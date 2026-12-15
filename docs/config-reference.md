@@ -333,6 +333,7 @@ Optional, paid LLM curation; it runs only when `document_description` is set.
 | `escalate_model` | absent/off | One stronger semantic grading decision for grade-2 ambiguity or failed/malformed initial grading, subject to actual-attempt budgets. |
 | `keep_top` | `1` | Primary documents kept per target. |
 | `prefer_newest` | `false` | For domains where only the latest edition is valid (e.g. tariffs). Grading also asks for the effective date, and among qualified primaries (grade 3-4) a document whose quoted date provably precedes another's is never chosen (a year or month spans the whole period). Undated documents are kept and ranked by grade, then provenance; a run note lists them. Each extra `keep_top` slot takes the next-newest edition, and comparative deduplication keeps the newest of proven-redundant copies. Requires `document_description`; rejected with `coverage`. Enabling it changes the grading prompt, so that domain's documents are graded again once. |
+| `newest_coverage` | absent/off | Coverage labels for time-varying facts (e.g. current status). Each listed label first selects the newest dated, verified primary among carriers at the best grade tier; remaining slots use normal coverage selection. Labels must exist in `coverage`; undated carriers never win this preference. If labels outnumber `keep_top`, list order takes precedence. Selection-only: no review prompt or cache change, though changed selections may require extraction. |
 | `coverage` | absent/off | Domain-defined label → evidence-description map. Descriptions support target templates. Verified labels guide complementary source selection and trigger fallback for missing coverage. Labels use letters/digits/`_`/`-`, starting with a letter. |
 | `max_chars` | `12000` | Text sent per document. |
 | `keywords` | classifier keywords | Terms used to pick the excerpt sent for review. |
@@ -351,6 +352,8 @@ covered verified labels take priority, then grade, then supported publication
 dates (only for matching scope/claim-kind and compatible date precision), then
 labels carried by fewer already-selected documents (each label adds 1/(1 +
 documents already selected with it)), then provenance.
+Labels listed in `newest_coverage` are resolved first; remaining slots use the
+normal coverage order.
 Grades are cached by content and grading inputs in
 `discovered/.review_cache/` and reused across runs. Recordings are graded on
 their transcript: a run's copy inherits the curated copy's transcript (matched

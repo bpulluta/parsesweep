@@ -43,7 +43,12 @@ from .constants import (
     DEFAULT_REVIEW_PREFER_NEWEST,
 )
 from .targets import target_identity
-from .review_policy import iter_review_scopes, render_review_scope, validate_review_policy
+from .review_policy import (
+    iter_review_scopes,
+    normalize_newest_coverage,
+    render_review_scope,
+    validate_review_policy,
+)
 from .urls import redact_url, redact_urls_in_text
 from .validators import ContentSampler
 import contextlib
@@ -330,9 +335,17 @@ class DocumentReviewer:
         attempt_budget: Any = None,
         max_per_host_per_target: int = 0,
         coverage: dict[str, str] | None = None,
+        newest_coverage: object = None,
     ) -> None:
-        validate_review_policy(context_fields, coverage, prefer_newest=prefer_newest)
+        newest_labels = normalize_newest_coverage(newest_coverage)
+        validate_review_policy(
+            context_fields,
+            coverage,
+            prefer_newest=prefer_newest,
+            newest_coverage=newest_labels,
+        )
         self._coverage = dict(coverage or {})
+        self._newest_coverage = [] if newest_labels is None else newest_labels
         self._description = document_description
         self._identity_fields = identity_fields
         self._context_fields = context_fields or []
@@ -1288,6 +1301,37 @@ class DocumentReviewer:
         _, first, last = _DATE_PRECISIONS[source_date["precision"]]
         return source_date["value"] + first, source_date["value"] + last
 
+    def _newest_carrier(
+        self, candidates: list[dict[str, Any]], label: str
+    ) -> dict[str, Any] | None:
+        """Return the newest dated carrier in the label's best grade tier."""
+        dated = [
+            record
+            for record in candidates
+            if label in record["review_evidence"]["coverage"] and self._date_bounds(record)
+        ]
+        if not dated:
+            return None
+        best_grade = max(float(record[FIELD_REVIEW_RELEVANCE]) for record in dated)
+        best_grade_records = [
+            record for record in dated if float(record[FIELD_REVIEW_RELEVANCE]) == best_grade
+        ]
+        newest_bounds = max(self._date_bounds(record) for record in best_grade_records)
+        newest = [
+            record for record in best_grade_records if self._date_bounds(record) == newest_bounds
+        ]
+        return min(newest, key=lambda r: (self._record_source_url(r), str(r.get("path") or "")))
+
+    def _next_newest(
+        self, candidates: list[dict[str, Any]], pending: list[str]
+    ) -> tuple[str, dict[str, Any]] | None:
+        """Resolve the first pending freshness label before normal coverage selection."""
+        for label in pending:
+            record = self._newest_carrier(candidates, label)
+            if record is not None:
+                return label, record
+        return None
+
     def _next_complement(
         self, candidates: list[dict[str, Any]], covered: Counter[str]
     ) -> dict[str, Any]:
@@ -1489,6 +1533,7 @@ class DocumentReviewer:
 
             host_counts: dict[str, int] = {}
             covered: Counter[str] = Counter()
+            pending_newest = list(self._newest_coverage)
             candidates = [
                 record
                 for record in ranked
@@ -1518,7 +1563,17 @@ class DocumentReviewer:
                 ]
                 if not eligible:
                     break
-                best = self._next_complement(eligible, covered)
+                newest_pick = self._next_newest(eligible, pending_newest)
+                if newest_pick is None:
+                    best = self._next_complement(eligible, covered)
+                else:
+                    label, best = newest_pick
+                    pending_newest.remove(label)
+                    pending_newest = [
+                        pending
+                        for pending in pending_newest
+                        if self._newest_carrier(eligible, pending) is not best
+                    ]
                 best[FIELD_REVIEW_SELECTED] = True
                 selected += 1
                 candidates.remove(best)

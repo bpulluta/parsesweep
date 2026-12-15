@@ -1082,10 +1082,20 @@ def test_greedy_coverage_retains_complementary_sources_before_provenance(tmp_pat
     assert [r["review_selected"] for r in records] == [True, False, True]
 
 
-def _select(tmp_path, docs, *, keep_top, coverage=None, dates=None):
+def _select(
+    tmp_path,
+    docs,
+    *,
+    keep_top,
+    coverage=None,
+    dates=None,
+    date_precisions=None,
+    newest_coverage=None,
+    max_per_host_per_target=0,
+):
     """Review stubbed same-scope docs ``(url, labels, relevance)``; return selected URLs.
 
-    ``dates`` maps a URL to its day-precision source date.
+    ``dates`` maps a URL to a source date, with day precision by default.
     """
     records = []
     grades = {}
@@ -1097,13 +1107,19 @@ def _select(tmp_path, docs, *, keep_top, coverage=None, dates=None):
         keep_top=keep_top,
         deduplicate_redundant=False,
         coverage=coverage and {label: label for label in coverage},
+        newest_coverage=newest_coverage,
+        max_per_host_per_target=max_per_host_per_target,
     )
     _stub_grades(reviewer, grades)
     for index, (url, labels, _relevance) in enumerate(docs):
         evidence = grades[f"{index}.txt"]["evidence"]
         evidence["coverage"] = {label: {"quote": "dummy"} for label in labels}
         if url in (dates or {}):
-            evidence["source_date"] = {"value": dates[url], "precision": "day", "quote": "dummy"}
+            evidence["source_date"] = {
+                "value": dates[url],
+                "precision": (date_precisions or {}).get(url, "day"),
+                "quote": "dummy",
+            }
     reviewer.review(records, [])
     return [r["url"] for r in records if r["review_selected"]]
 
@@ -1153,6 +1169,182 @@ def test_differing_grades_still_outrank_coverage_balance(tmp_path):
         "https://a.gov/both",
         "https://b.gov/narrow",
     ]
+
+
+def test_newest_coverage_selects_freshest_best_grade_before_normal_coverage(tmp_path):
+    docs = [
+        ("https://a.gov/old", ("announcement", "construction", "status"), 0.75),
+        ("https://b.gov/current", ("status",), 0.75),
+        ("https://z.gov/empty", (), 1.0),
+    ]
+    dates = {"https://a.gov/old": "2025-12-22", "https://b.gov/current": "2026-03-12"}
+    assert set(
+        _select(
+            tmp_path,
+            docs,
+            keep_top=2,
+            coverage=("announcement", "construction", "status"),
+            dates=dates,
+            newest_coverage=["status"],
+        )
+    ) == {"https://b.gov/current", "https://a.gov/old"}
+
+
+def test_newest_coverage_does_not_outrank_a_higher_grade(tmp_path):
+    docs = [
+        ("https://a.gov/older-grade-four", ("status",), 1.0),
+        ("https://b.gov/newer-grade-three", ("status",), 0.75),
+    ]
+    dates = {
+        "https://a.gov/older-grade-four": "2025-12-22",
+        "https://b.gov/newer-grade-three": "2026-03-12",
+    }
+    assert _select(
+        tmp_path,
+        docs,
+        keep_top=1,
+        coverage=("status",),
+        dates=dates,
+        newest_coverage=["status"],
+    ) == ["https://a.gov/older-grade-four"]
+
+
+def test_newest_coverage_ignores_undated_and_nonprimary_carriers(tmp_path):
+    docs = [
+        ("https://a.gov/undated", ("status",), 1.0),
+        ("https://b.gov/dated", ("status",), 0.75),
+        ("https://c.gov/nonprimary", ("status",), 0.5),
+    ]
+    dates = {
+        "https://b.gov/dated": "2025-12-22",
+        "https://c.gov/nonprimary": "2026-03-12",
+    }
+    assert _select(
+        tmp_path,
+        docs,
+        keep_top=1,
+        coverage=("status",),
+        dates=dates,
+        newest_coverage=["status"],
+    ) == ["https://b.gov/dated"]
+
+
+@pytest.mark.parametrize(
+    ("dates", "precisions", "expected"),
+    [
+        (
+            {"https://a.gov/year": "2026", "https://b.gov/day": "2026-03-12"},
+            {"https://a.gov/year": "year", "https://b.gov/day": "day"},
+            "https://b.gov/day",
+        ),
+        (
+            {"https://a.gov/year": "2027", "https://b.gov/day": "2026-12-31"},
+            {"https://a.gov/year": "year", "https://b.gov/day": "day"},
+            "https://a.gov/year",
+        ),
+    ],
+)
+def test_newest_coverage_compares_date_precision_bounds(tmp_path, dates, precisions, expected):
+    docs = [
+        ("https://a.gov/year", ("status",), 0.75),
+        ("https://b.gov/day", ("status",), 0.75),
+    ]
+    assert _select(
+        tmp_path,
+        docs,
+        keep_top=1,
+        coverage=("status",),
+        dates=dates,
+        date_precisions=precisions,
+        newest_coverage=["status"],
+    ) == [expected]
+
+
+def test_newest_coverage_honours_host_cap_and_uses_next_eligible_carrier(tmp_path):
+    docs = [
+        ("https://a.gov/announcement", ("announcement",), 0.75),
+        ("https://a.gov/new-status", ("status",), 0.75),
+        ("https://b.gov/older-status", ("status",), 0.75),
+        ("https://c.gov/older-announcement", ("announcement",), 0.75),
+    ]
+    dates = {
+        "https://a.gov/announcement": "2026-01-01",
+        "https://a.gov/new-status": "2026-03-12",
+        "https://b.gov/older-status": "2025-12-22",
+        "https://c.gov/older-announcement": "2025-01-01",
+    }
+    assert _select(
+        tmp_path,
+        docs,
+        keep_top=2,
+        coverage=("announcement", "status"),
+        dates=dates,
+        newest_coverage=["announcement", "status"],
+        max_per_host_per_target=1,
+    ) == ["https://a.gov/announcement", "https://b.gov/older-status"]
+
+
+def test_newest_coverage_reuses_a_carrier_that_wins_multiple_labels(tmp_path):
+    docs = [
+        ("https://a.gov/current", ("status", "delivery"), 0.75),
+        ("https://b.gov/older-delivery", ("delivery",), 0.75),
+        ("https://z.gov/empty", (), 1.0),
+    ]
+    dates = {
+        "https://a.gov/current": "2026-03-12",
+        "https://b.gov/older-delivery": "2025-12-22",
+    }
+    assert set(
+        _select(
+            tmp_path,
+            docs,
+            keep_top=2,
+            coverage=("status", "delivery"),
+            dates=dates,
+            newest_coverage=["status", "delivery"],
+        )
+    ) == {"https://a.gov/current", "https://z.gov/empty"}
+
+
+def test_newest_coverage_preserves_unlisted_coverage_and_url_tiebreak(tmp_path):
+    docs = [
+        ("https://z.gov/status", ("status",), 0.75),
+        ("https://a.gov/status", ("status",), 0.75),
+        ("https://b.gov/announcement", ("announcement",), 0.75),
+        ("https://c.gov/construction", ("construction",), 0.75),
+    ]
+    dates = {
+        "https://z.gov/status": "2026-03-12",
+        "https://a.gov/status": "2026-03-12",
+        "https://b.gov/announcement": "2025-01-01",
+        "https://c.gov/construction": "2025-01-01",
+    }
+    assert _select(
+        tmp_path,
+        docs,
+        keep_top=3,
+        coverage=("status", "announcement", "construction"),
+        dates=dates,
+        newest_coverage=["status"],
+    ) == [
+        "https://a.gov/status",
+        "https://b.gov/announcement",
+        "https://c.gov/construction",
+    ]
+
+
+def test_newest_coverage_does_not_change_review_prompt_or_cache_key(tmp_path):
+    path = _record(tmp_path, "same.txt", "A")["path"]
+    default = DocumentReviewer(
+        document_description="records", coverage={"status": "current status"}
+    )
+    newest = DocumentReviewer(
+        document_description="records",
+        coverage={"status": "current status"},
+        newest_coverage=["status"],
+    )
+    assert newest._review_prompt is default._review_prompt
+    assert newest._cache_key(path) == default._cache_key(path)
 
 
 def test_selection_without_coverage_keeps_grade_then_url_order(tmp_path):
