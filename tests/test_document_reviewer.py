@@ -1284,6 +1284,43 @@ def test_newest_coverage_honours_host_cap_and_uses_next_eligible_carrier(tmp_pat
     ) == ["https://a.gov/announcement", "https://b.gov/older-status"]
 
 
+@pytest.mark.parametrize(
+    ("status_date", "status_grade", "expected"),
+    [
+        ("2025-01-01", 0.75, "https://c.gov/history"),
+        ("2026-01-01", 0.75, "https://c.gov/history"),
+        ("2026-02-01", 0.75, "https://b.gov/status"),
+        ("2025-01-01", 1.0, "https://b.gov/status"),
+    ],
+)
+def test_newest_coverage_rechecks_selected_carrier_after_host_cap(
+    tmp_path, status_date, status_grade, expected
+):
+    docs = [
+        ("https://a.gov/report", ("announcement", "status"), 0.75),
+        ("https://a.gov/new-status", ("status",), 0.75),
+        ("https://b.gov/status", ("status",), status_grade),
+        ("https://c.gov/history", ("history",), 0.75),
+    ]
+    dates = {
+        "https://a.gov/report": "2026-01-01",
+        "https://a.gov/new-status": "2026-03-01",
+        "https://b.gov/status": status_date,
+        "https://c.gov/history": "2025-01-01",
+    }
+    assert set(
+        _select(
+            tmp_path,
+            docs,
+            keep_top=2,
+            coverage=("announcement", "status", "history"),
+            dates=dates,
+            newest_coverage=["announcement", "status"],
+            max_per_host_per_target=1,
+        )
+    ) == {"https://a.gov/report", expected}
+
+
 def test_newest_coverage_reuses_a_carrier_that_wins_multiple_labels(tmp_path):
     docs = [
         ("https://a.gov/current", ("status", "delivery"), 0.75),

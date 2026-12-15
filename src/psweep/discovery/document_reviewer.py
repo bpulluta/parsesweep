@@ -1325,7 +1325,11 @@ class DocumentReviewer:
         return float(record[FIELD_REVIEW_RELEVANCE]), *bounds
 
     def _next_newest(
-        self, candidates: list[dict[str, Any]], pending: list[str], covered: Counter[str]
+        self,
+        candidates: list[dict[str, Any]],
+        pending: list[str],
+        covered: Counter[str],
+        selected: list[dict[str, Any]],
     ) -> dict[str, Any] | None:
         """Resolve the first pending label, using normal coverage to break freshness ties."""
         if not pending:
@@ -1342,6 +1346,16 @@ class DocumentReviewer:
                     winners[label] = [record]
                 elif rank == ranks[label]:
                     winners[label].append(record)
+        for record in selected:
+            rank = self._freshness_rank(record)
+            if rank[1]:
+                pending[:] = [
+                    label
+                    for label in pending
+                    if label not in record["review_evidence"]["coverage"]
+                    or (label in ranks and rank < ranks[label])
+                ]
+        winners = {label: winners[label] for label in pending}
         for tied in winners.values():
             if tied:
                 best = self._next_complement(tied, covered)
@@ -1553,6 +1567,7 @@ class DocumentReviewer:
             host_counts: dict[str, int] = {}
             covered: Counter[str] = Counter()
             pending_newest = list(self._newest_coverage)
+            selected_records: list[dict[str, Any]] = []
             candidates = [
                 record
                 for record in ranked
@@ -1582,10 +1597,11 @@ class DocumentReviewer:
                 ]
                 if not eligible:
                     break
-                best = self._next_newest(eligible, pending_newest, covered)
+                best = self._next_newest(eligible, pending_newest, covered, selected_records)
                 if best is None:
                     best = self._next_complement(eligible, covered)
                 best[FIELD_REVIEW_SELECTED] = True
+                selected_records.append(best)
                 selected += 1
                 candidates.remove(best)
                 host = (urlsplit(self._record_source_url(best)).hostname or "").casefold()
