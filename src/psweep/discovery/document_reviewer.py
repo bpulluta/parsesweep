@@ -1152,7 +1152,8 @@ class DocumentReviewer:
         ``primaries`` arrive best-ranked first. Documents group on equal scope,
         claim kind and normalized content quote; within a group a document is
         redundant when another covers its coverage labels with equal items and
-        is strictly broader or, at equal coverage, ranks better. Documents with
+        is strictly broader or, at equal coverage, ranks better. A copy cannot
+        replace a better dated carrier for a freshness label. Documents with
         invalid evidence are neither dropped nor keepers. Pure code, no LLM call.
         """
         groups: dict[tuple[str, str, str], list[int]] = {}
@@ -1175,22 +1176,27 @@ class DocumentReviewer:
                 label in kept and kept[label] == item for label, item in coverage(drop).items()
             )
 
+        def outranks(keep: int, drop: int) -> bool:
+            if self._newest_coverage and coverage(drop).keys() & self._newest_coverage:
+                kept = self._freshness_rank(primaries[keep])
+                dropped = self._freshness_rank(primaries[drop])
+                if kept != dropped:
+                    return kept > dropped
+            return len(coverage(keep)) > len(coverage(drop)) or keep < drop
+
         redundant: set[int] = set()
         for members in groups.values():
             families: dict[int, set[int]] = {}
             dropped: list[int] = []
             for drop in members:
                 if any(
-                    keep != drop
-                    and covers(keep, drop)
-                    and (len(coverage(keep)) > len(coverage(drop)) or keep < drop)
-                    for keep in members
+                    keep != drop and covers(keep, drop) and outranks(keep, drop) for keep in members
                 ):
                     dropped.append(drop)
                 else:
                     families[drop] = {drop}
             for drop in dropped:
-                # The strict (size, rank) order is acyclic, so a kept cover always exists.
+                # Coverage only grows along a chain of replacements.
                 keep = next(k for k in families if covers(k, drop))
                 families[keep].add(drop)
             if not self._prefer_newest:
@@ -1301,35 +1307,37 @@ class DocumentReviewer:
         _, first, last = _DATE_PRECISIONS[source_date["precision"]]
         return source_date["value"] + first, source_date["value"] + last
 
-    def _newest_carrier(
-        self, candidates: list[dict[str, Any]], label: str
-    ) -> dict[str, Any] | None:
-        """Return the newest dated carrier in the label's best grade tier."""
-        dated = [
-            record
-            for record in candidates
-            if label in record["review_evidence"]["coverage"] and self._date_bounds(record)
-        ]
-        if not dated:
-            return None
-        best_grade = max(float(record[FIELD_REVIEW_RELEVANCE]) for record in dated)
-        best_grade_records = [
-            record for record in dated if float(record[FIELD_REVIEW_RELEVANCE]) == best_grade
-        ]
-        newest_bounds = max(self._date_bounds(record) for record in best_grade_records)
-        newest = [
-            record for record in best_grade_records if self._date_bounds(record) == newest_bounds
-        ]
-        return min(newest, key=lambda r: (self._record_source_url(r), str(r.get("path") or "")))
+    def _freshness_rank(self, record: dict[str, Any]) -> tuple[float, str, str]:
+        bounds = self._date_bounds(record)
+        if bounds is None:
+            return 0.0, "", ""
+        return float(record[FIELD_REVIEW_RELEVANCE]), *bounds
 
     def _next_newest(
-        self, candidates: list[dict[str, Any]], pending: list[str]
-    ) -> tuple[str, dict[str, Any]] | None:
-        """Resolve the first pending freshness label before normal coverage selection."""
-        for label in pending:
-            record = self._newest_carrier(candidates, label)
-            if record is not None:
-                return label, record
+        self, candidates: list[dict[str, Any]], pending: list[str], covered: Counter[str]
+    ) -> dict[str, Any] | None:
+        """Resolve the first pending label, using normal coverage to break freshness ties."""
+        if not pending:
+            return None
+        winners: dict[str, list[dict[str, Any]]] = {label: [] for label in pending}
+        ranks: dict[str, tuple[float, str, str]] = {}
+        for record in candidates:
+            rank = self._freshness_rank(record)
+            if not rank[1]:
+                continue
+            for label in record["review_evidence"]["coverage"].keys() & winners.keys():
+                if label not in ranks or rank > ranks[label]:
+                    ranks[label] = rank
+                    winners[label] = [record]
+                elif rank == ranks[label]:
+                    winners[label].append(record)
+        for tied in winners.values():
+            if tied:
+                best = self._next_complement(tied, covered)
+                pending[:] = [
+                    label for label in pending if not any(r is best for r in winners[label])
+                ]
+                return best
         return None
 
     def _next_complement(
@@ -1563,17 +1571,9 @@ class DocumentReviewer:
                 ]
                 if not eligible:
                     break
-                newest_pick = self._next_newest(eligible, pending_newest)
-                if newest_pick is None:
+                best = self._next_newest(eligible, pending_newest, covered)
+                if best is None:
                     best = self._next_complement(eligible, covered)
-                else:
-                    label, best = newest_pick
-                    pending_newest.remove(label)
-                    pending_newest = [
-                        pending
-                        for pending in pending_newest
-                        if self._newest_carrier(eligible, pending) is not best
-                    ]
                 best[FIELD_REVIEW_SELECTED] = True
                 selected += 1
                 candidates.remove(best)

@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed (freshness selection ties and duplicate evidence)
+- With `newest_coverage`, equally fresh sources now compete on complementary
+  coverage before URL. Comparative deduplication no longer discards a preferred
+  dated source just because another source repeats its evidence.
+- No review regrading or cache-key changes. Newly selected documents may need
+  extraction. Default selection and `prefer_newest` are unchanged.
+
 ### Added (newest coverage labels)
 - Opt-in `document_review.newest_coverage` selects the newest dated, verified
   primary at the best grade tier for listed coverage labels before normal

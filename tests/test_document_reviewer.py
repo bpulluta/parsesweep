@@ -1333,6 +1333,54 @@ def test_newest_coverage_preserves_unlisted_coverage_and_url_tiebreak(tmp_path):
     ]
 
 
+def test_newest_coverage_breaks_date_ties_by_uncovered_labels_before_url(tmp_path):
+    docs = [
+        ("https://a.gov/fees", ("fees",), 1.0),
+        ("https://z.gov/permit", ("fees", "exemptions"), 1.0),
+        ("https://b.gov/rules", ("process", "appeals"), 1.0),
+    ]
+    assert _select(
+        tmp_path,
+        docs,
+        keep_top=2,
+        coverage=("fees", "exemptions", "process", "appeals"),
+        newest_coverage=["fees"],
+        dates={url: "2026-01-01" for url, _, _ in docs},
+    ) == ["https://z.gov/permit", "https://b.gov/rules"]
+
+
+@pytest.mark.parametrize(
+    ("older_labels", "older_grade", "expected"),
+    [
+        (("fees",), 0.75, {"new"}),
+        (("fees", "rules"), 0.75, {"old", "new"}),
+        (("fees",), 1.0, {"old"}),
+    ],
+)
+def test_newest_coverage_survives_comparative_dedup(tmp_path, older_labels, older_grade, expected):
+    records = [_record(tmp_path, name, "T") for name in ("old", "new")]
+    Path(records[1]["path"]).write_text("new edition bytes", encoding="utf-8")
+    records[0]["url"] = "https://a.gov/old"
+    records[1]["url"] = "https://z.gov/new"
+    reviewer = DocumentReviewer(
+        document_description="records",
+        keep_top=2,
+        coverage={"fees": "fees", "rules": "rules"},
+        newest_coverage=["fees"],
+    )
+    grades = {"old": _equal_grade(older_grade), "new": _equal_grade(0.75)}
+    _stub_grades(reviewer, grades)
+    for name, labels, date in (
+        ("old", older_labels, "2024-01-01"),
+        ("new", ("fees",), "2026-01-01"),
+    ):
+        grades[name]["evidence"] = _evidenced("dummy", coverage=labels, date=date)[
+            "review_evidence"
+        ]
+    reviewer.review(records, [])
+    assert {r["relative_path"] for r in records if r["review_selected"]} == expected
+
+
 def test_newest_coverage_does_not_change_review_prompt_or_cache_key(tmp_path):
     path = _record(tmp_path, "same.txt", "A")["path"]
     default = DocumentReviewer(
