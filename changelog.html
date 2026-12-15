@@ -375,6 +375,21 @@
 and this project adheres to <a class="reference external" href="https://semver.org/spec/v2.0.0.html">Semantic Versioning</a>.</p>
 <section id="unreleased">
 <h2><a class="reference external" href="https://github.com/bpulluta/parsesweep/compare/v2.0.1...HEAD">Unreleased</a><a class="headerlink" href="#unreleased" title="Link to this heading">¶</a></h2>
+<section id="fixed-browser-driver-compatibility">
+<h3>Fixed (browser driver compatibility)<a class="headerlink" href="#fixed-browser-driver-compatibility" title="Link to this heading">¶</a></h3>
+<ul class="simple">
+<li><p>Headless browser discovery now pins the Chrome/Chromium it resolved (on
+<code class="docutils literal notranslate"><span class="pre">PATH</span></code> or the standard macOS application path) and refuses to start unless
+that browser and the explicit <code class="docutils literal notranslate"><span class="pre">PSWEEP_CHROMEDRIVER</span></code> report the same major
+version. A missing driver, an unreadable version, or a mismatch fails closed
+with a diagnostic naming both executables and versions instead of a Selenium
+session-creation error. No driver or browser is discovered elsewhere or
+downloaded at runtime.</p></li>
+<li><p>Cache impact: no extraction, review or reconciliation cache key changes.
+Browser-rendered document text replaces a downloaded JS shell, so a later
+review/extraction regrade is possible only for the affected documents.</p></li>
+</ul>
+</section>
 <section id="removed-roster-confidence-column">
 <h3>Removed (roster <code class="docutils literal notranslate"><span class="pre">confidence</span></code> column)<a class="headerlink" href="#removed-roster-confidence-column" title="Link to this heading">¶</a></h3>
 <ul class="simple">
@@ -1803,6 +1818,7 @@ CLI, YAML config, and JSON-schema-driven extraction.</p>
             <ul>
 <li><a class="reference internal" href="#">Changelog</a><ul>
 <li><a class="reference internal" href="#unreleased">Unreleased</a><ul>
+<li><a class="reference internal" href="#fixed-browser-driver-compatibility">Fixed (browser driver compatibility)</a></li>
 <li><a class="reference internal" href="#removed-roster-confidence-column">Removed (roster <code class="docutils literal notranslate"><span class="pre">confidence</span></code> column)</a></li>
 <li><a class="reference internal" href="#added-reconciliation-as-of-date">Added (reconciliation as-of date)</a></li>
 <li><a class="reference internal" href="#added-command-audit-logs">Added (command audit logs)</a></li>

@@ -416,6 +416,10 @@ resource controls.</p></li>
 <code class="docutils literal notranslate"><span class="pre">PSWEEP_BROWSER_ISOLATED=1</span></code> and an executable <code class="docutils literal notranslate"><span class="pre">PSWEEP_CHROMEDRIVER</span></code>.
 This is an operator attestation, not automatic sandbox/network validation.
 Chrome’s sandbox stays enabled; drivers are never downloaded at runtime.
+Chrome is located on <code class="docutils literal notranslate"><span class="pre">PATH</span></code> or in its standard macOS application path and
+pinned for launch. Its major version must equal the <code class="docutils literal notranslate"><span class="pre">PSWEEP_CHROMEDRIVER</span></code>
+major; a mismatch, or a version that cannot be read, fails closed before
+Selenium starts.
 Enforce network restrictions outside the browser, including DNS, subresources,
 redirects, and downloads. Browsers are forbidden in protected mode.</p></li>
 <li><p>Model output is data, never a command. Prompt injection can still change
