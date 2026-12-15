@@ -86,7 +86,7 @@ class DataCompiler:
         from .reconciliation import policy_contract
 
         self.reconciliation_policy = policy_contract(schema_metadata, self.inputs, self.roster)
-        self.reconciliation_stats: dict[str, int] = {}
+        self.reconciliation_stats: dict[str, Any] = {}
         self.reconciliation_costs: dict[str, Any] = {}
         self.compile_inputs: CompileInputs | None = None
 
@@ -209,6 +209,7 @@ class DataCompiler:
                 reconciler = Reconciler(
                     self.schema_metadata,
                     self.inputs,
+                    self.reconciliation_policy,
                     self.roster,
                     cache_dir,
                     allow_model=allow_model,
