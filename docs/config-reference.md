@@ -359,8 +359,10 @@ A source can satisfy several freshness labels at once. Comparative deduplication
 keeps a better dated carrier even when an older source covers additional labels.
 Undated sources can still fill ordinary slots. Use `prefer_newest` instead when
 one edition replaces another, not when older sources have facts worth retaining.
-Grades are cached by content and grading inputs in
-`discovered/.review_cache/` and reused across runs. Recordings are graded on
+Grades are cached by extracted text and grading inputs in
+`discovered/.review_cache/` and reused across runs, so a re-download whose
+markup changed (session tokens, scripts) but whose extracted text did not
+reuses its grade. Recordings are graded on
 their transcript: a run's copy inherits the curated copy's transcript (matched
 by SHA-256) before review. A recording not yet transcribed (first run) is kept
 without review and transcribed at extraction.
@@ -380,7 +382,7 @@ one extra call). If it also fails (with `escalate_model`: if both routes fail),
 the document is `review_unverifiable`: held and not curated, a terminal outcome
 whose reason shows in `review.csv` `llm_reason`. It is stored as a negative
 entry in `discovered/.review_cache/` under the grade's own key, so the same
-bytes and grading inputs are never billed again and the partition completes
+text and grading inputs are never billed again and the partition completes
 (worst case 2 calls per unique document per grading-input version). Changing a
 grading input (model, description, prompt, keywords, `max_chars`) changes the
 key and retries it, and an entry stored under earlier quote-matching rules is

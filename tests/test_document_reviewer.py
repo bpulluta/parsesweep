@@ -62,9 +62,9 @@ def _stub_grades(reviewer: DocumentReviewer, grades: dict[str, dict]) -> None:
     """Replace grading with intentional complete-contract orchestration fixtures."""
     for grade in grades.values():
         grade["evidence"] = _evidence("dummy")
-    reviewer._document_text = lambda _path: "dummy " * 100
+    reviewer._document_text = lambda path: f"{Path(path).name} " + "dummy " * 100
     reviewer._ensure_client = object  # type: ignore[method-assign]
-    reviewer._grade = lambda p, **kw: grades.get(Path(p).name)  # type: ignore[method-assign]
+    reviewer._grade = lambda text, **kw: grades.get(text.split(" ", 1)[0])  # type: ignore[method-assign]
 
 
 def test_seed_only_review_preserves_shared_cap(tmp_path):
@@ -93,9 +93,6 @@ def test_malformed_cache_shape_is_a_miss(tmp_path):
     reviewer = DocumentReviewer(
         document_description="records", cache_dir=tmp_path / ".review_cache"
     )
-    cache = tmp_path / ".review_cache" / f"{reviewer._cache_key(record['path'])}.json"
-    cache.parent.mkdir()
-    cache.write_text("[]")
     _stub_grades(
         reviewer,
         {
@@ -107,6 +104,10 @@ def test_malformed_cache_shape_is_a_miss(tmp_path):
             }
         },
     )
+    key = reviewer._cache_key(reviewer._document_text(record["path"]))
+    cache = tmp_path / ".review_cache" / f"{key}.json"
+    cache.parent.mkdir()
+    cache.write_text("[]")
     reviewer.review([record], [])
     assert record["review_selected"] and not record["review_cached"]
 
@@ -263,7 +264,7 @@ class TestReviewGradeCache:
         def _boom(_p):  # pragma: no cover - asserts no LLM call on cache hit
             raise AssertionError("LLM grade should not be called on cache hit")
 
-        r2._document_text = lambda _path: "dummy " * 100
+        r2._document_text = r1._document_text
         r2._ensure_client = object  # type: ignore[method-assign]
         r2._grade = _boom  # type: ignore[method-assign]
         rec2 = dict(rec)
@@ -316,11 +317,11 @@ class TestReviewGradeCache:
         r2 = DocumentReviewer(document_description="public comments", cache_dir=cache)
         seen: list[str] = []
 
-        def _grade(p, **kw):
+        def _grade(_text, **kw):
             seen.append(kw.get("source_url", ""))
-            return grades[Path(p).name]
+            return grades["comment.pdf"]
 
-        r2._document_text = lambda _path: "dummy " * 100
+        r2._document_text = r1._document_text
         r2._ensure_client = object  # type: ignore[method-assign]
         r2._grade = _grade  # type: ignore[method-assign]
         rec2 = dict(rec)
@@ -337,12 +338,11 @@ class TestReviewGradeCache:
         r3.review([rec3], [])
         assert rec3.get("review_cached") is True
 
-    def test_url_less_record_cache_key_unchanged(self, tmp_path: Path):
-        rec = _record(tmp_path, "ordinance.pdf", "County A")
+    def test_url_less_record_cache_key_unchanged(self):
         reviewer = DocumentReviewer(document_description="desc")
-        assert reviewer._cache_key(rec["path"]) == reviewer._cache_key(rec["path"], source_url="")
-        assert reviewer._cache_key(rec["path"]) != reviewer._cache_key(
-            rec["path"], source_url="https://dps.ny.gov/a.pdf"
+        assert reviewer._cache_key("text") == reviewer._cache_key("text", source_url="")
+        assert reviewer._cache_key("text") != reviewer._cache_key(
+            "text", source_url="https://dps.ny.gov/a.pdf"
         )
 
 
@@ -1012,18 +1012,17 @@ def test_prefer_newest_notes_undated_candidates_only_when_contested(tmp_path):
     assert not any("could not date" in note for note in notes)
 
 
-def test_edition_date_wording_is_opt_in_for_prompt_and_cache(tmp_path):
-    path = _record(tmp_path, "one.pdf", "T")["path"]
+def test_edition_date_wording_is_opt_in_for_prompt_and_cache():
     default = DocumentReviewer(document_description="records")
     newest = DocumentReviewer(document_description="records", prefer_newest=True)
     assert default._review_prompt is document_reviewer._REVIEW_PROMPT
     assert "quote: publication-date support" in default._review_prompt
     assert "publication or effective date" in newest._review_prompt
     assert "publication or effective date" not in default._review_prompt
-    assert default._cache_key(path) != newest._cache_key(path)
-    assert default._cache_key(path) == DocumentReviewer(document_description="records")._cache_key(
-        path
-    )
+    assert default._cache_key("text") != newest._cache_key("text")
+    assert default._cache_key("text") == DocumentReviewer(
+        document_description="records"
+    )._cache_key("text")
 
 
 def test_prefer_newest_rejects_coverage_and_non_booleans():
@@ -1418,8 +1417,7 @@ def test_newest_coverage_survives_comparative_dedup(tmp_path, older_labels, olde
     assert {r["relative_path"] for r in records if r["review_selected"]} == expected
 
 
-def test_newest_coverage_does_not_change_review_prompt_or_cache_key(tmp_path):
-    path = _record(tmp_path, "same.txt", "A")["path"]
+def test_newest_coverage_does_not_change_review_prompt_or_cache_key():
     default = DocumentReviewer(
         document_description="records", coverage={"status": "current status"}
     )
@@ -1429,7 +1427,7 @@ def test_newest_coverage_does_not_change_review_prompt_or_cache_key(tmp_path):
         newest_coverage=["status"],
     )
     assert newest._review_prompt is default._review_prompt
-    assert newest._cache_key(path) == default._cache_key(path)
+    assert newest._cache_key("text") == default._cache_key("text")
 
 
 def test_selection_without_coverage_keeps_grade_then_url_order(tmp_path):
@@ -1629,7 +1627,7 @@ def test_shared_record_under_a_target_template_is_held_and_the_batch_still_grade
     )
     _stub_grades(reviewer, {n: _primary() for n in ("shared.pdf", "bound.pdf")})
     graded, grade = [], reviewer._grade
-    reviewer._grade = lambda p, **kw: graded.append(Path(p).name) or grade(p, **kw)
+    reviewer._grade = lambda text, **kw: graded.append(text.split(" ", 1)[0]) or grade(text, **kw)
     reviewer.review([shared, bound], [])
     assert graded == ["bound.pdf"]
     assert bound["review_selected"] and not bound.get("review_failed")
@@ -1980,7 +1978,7 @@ def test_a_failed_repair_is_a_terminal_visible_unverifiable_outcome(tmp_path, mo
     assert any("0 repaired, 1 unverifiable" in note for note in notes)
     (entry,) = (tmp_path / "cache").glob("*.json")
     assert entry.stem == reviewer._cache_key(
-        str(tmp_path / "permit.txt"), "", record["review_target_context"]
+        reviewer._document_text(str(tmp_path / "permit.txt")), "", record["review_target_context"]
     )
     assert "llm" not in json.loads(entry.read_text())
 

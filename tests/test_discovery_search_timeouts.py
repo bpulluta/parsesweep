@@ -345,11 +345,15 @@ def test_same_named_counties_keep_independent_review_caps(monkeypatch, tmp_path)
         "psweep.discovery.network.request_get",
         lambda url, **kwargs: FakeResponse(url=url, chunks=[b"%PDF-1.4\n" + url.encode()]),
     )
+    monkeypatch.setattr(
+        "psweep.extraction.document_utils.extract_text_from_document",
+        lambda path: f"{path.read_text()} " + "fixture public comment " * 100,
+    )
     monkeypatch.setattr(DocumentReviewer, "_ensure_client", lambda self: object())
     contexts = []
 
-    def grade(self, path, *, target_context="", source_url="", cache_key=""):
-        contexts.append((path, target_context))
+    def grade(self, text, *, target_context="", source_url="", cache_key=""):
+        contexts.append((text, target_context))
         return {
             "is_primary": True,
             "relevance": 0.9,
@@ -388,8 +392,8 @@ def test_same_named_counties_keep_independent_review_caps(monkeypatch, tmp_path)
     assert {key: len(value) for key, value in groups.items()} == {
         identify_target(target, request.partition_by): 2 for target in request.targets
     }
-    for path, context in contexts:
-        state = "CO" if "/CO-" in path else "PA"
+    for text, context in contexts:
+        state = "CO" if "/CO-" in text else "PA"
         assert json.loads(context)["identity"]["state"] == state
         assert "fips" not in context  # unconfigured passthrough fields never reach grading
     assert result.curated_count == 2

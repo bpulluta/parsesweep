@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed (review cache keyed on extracted text)
+- Document-review grades are now cached by the SHA-256 of the document's full
+  extracted text instead of its file bytes. A re-download whose markup changed
+  (session tokens, scripts, ads) but whose extracted text did not reuses its
+  grade instead of being regraded, which could change labels and selection
+  between otherwise identical runs. Grading inputs, prompts and selection are
+  unchanged; changed text still regrades.
+- A file that can no longer be read from disk at review is now recorded as
+  `skipped_unreadable`, like other unreadable documents, instead of a
+  non-retryable review failure.
+- Cache impact: every domain's existing review cache misses once, so the next
+  discovery run regrades its downloads (paid review calls). Extraction,
+  reconciliation and validation caches are unchanged.
+
 ### Fixed (freshness selection ties and duplicate evidence)
 - With `newest_coverage`, equally fresh sources now compete on complementary
   coverage before URL. Comparative deduplication no longer discards a preferred

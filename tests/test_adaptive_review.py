@@ -20,7 +20,9 @@ from psweep.exceptions import ExtractionError
 @pytest.fixture(autouse=True)
 def _offline(monkeypatch):
     monkeypatch.setattr(
-        document_utils, "extract_text_from_document", lambda _path: "source evidence " * 100
+        document_utils,
+        "extract_text_from_document",
+        lambda path: f"{path.read_text()} " + "source evidence " * 100,
     )
     monkeypatch.setattr(
         llm_factory,
@@ -339,7 +341,7 @@ def test_cached_adaptive_decision_is_free_and_preserves_audit(tmp_path, monkeypa
 
 
 @pytest.mark.parametrize(
-    "change", ["context", "description", "initial_model", "escalate_model", "routing", "bytes"]
+    "change", ["context", "description", "initial_model", "escalate_model", "routing", "text"]
 )
 def test_adaptive_cache_invalidates_changed_grading_inputs(tmp_path, monkeypatch, change):
     record = _record(tmp_path)
@@ -369,7 +371,7 @@ def test_adaptive_cache_invalidates_changed_grading_inputs(tmp_path, monkeypatch
     else:
         from pathlib import Path
 
-        Path(record["path"]).write_text("different source bytes", encoding="utf-8")
+        Path(record["path"]).write_text("different source text", encoding="utf-8")
     reviewer = _reviewer(monkeypatch, Client(4), **kwargs)
     reviewer.review([record], [])
     assert not record["review_cached"]

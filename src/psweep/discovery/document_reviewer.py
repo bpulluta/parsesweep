@@ -805,10 +805,9 @@ class DocumentReviewer:
         return text
 
     def _grade(
-        self, file_path: str, target_context: str = "", source_url: str = "", *, cache_key: str = ""
+        self, text: str, target_context: str = "", source_url: str = "", *, cache_key: str
     ) -> dict[str, Any] | None:
         """Return a grounded grade or raise a sanitized review failure."""
-        text = self._document_text(file_path)
         sample = self._build_review_sample(text)
         coverage = {
             "document_chars": len(text),
@@ -838,7 +837,6 @@ class DocumentReviewer:
             ),
         )
         audit: dict[str, Any] = {}
-        raw_key = cache_key or self._cache_key(file_path, source_url, target_context)
         try:
             initial = self._grade_route(
                 self._model,
@@ -846,7 +844,7 @@ class DocumentReviewer:
                 sample,
                 user_prompt,
                 escalation=False,
-                decision_key=f"{raw_key}-initial",
+                decision_key=f"{cache_key}-initial",
             )
             if repaired_from := initial.pop("repaired_from", None):
                 audit["initial_repair"] = repaired_from
@@ -870,7 +868,7 @@ class DocumentReviewer:
                     sample,
                     user_prompt,
                     escalation=True,
-                    decision_key=f"{raw_key}-escalated",
+                    decision_key=f"{cache_key}-escalated",
                 )
                 audit["escalated_grade"] = self._audit_grade(final)
                 deciding_route = self._resolved_route(self._escalate_model)
@@ -1032,18 +1030,14 @@ class DocumentReviewer:
 
     # Raw grade cache (selection is always recomputed).
 
-    def _cache_key(self, file_path: str, source_url: str = "", target_context: str = "") -> str:
-        """Identify raw grading inputs by content, excluding file location
-        and selection controls.
+    def _cache_key(self, text: str, source_url: str = "", target_context: str = "") -> str:
+        """Identify raw grading inputs by extracted text, excluding file location
+        and selection controls, so a markup-only change to a page reuses its grade.
         """
         resolved = self._resolved_route(self._model)
-        content_hash = self._file_sha256(file_path)
-        if content_hash is None:
-            message = "cannot read document content for grade cache identity"
-            raise ReviewError(message, retryable=False)
         graded_inputs = json.dumps(
             {
-                "content_sha256": content_hash,
+                "text_sha256": hashlib.sha256(text.encode("utf-8", "surrogatepass")).hexdigest(),
                 "description": self._rendered_description(target_context),
                 "model": resolved,
                 "escalate_model": (
@@ -1239,7 +1233,8 @@ class DocumentReviewer:
         record["review_target_context"] = context
         cache_key = ""
         try:
-            cache_key = self._cache_key(path, source_url, context)
+            text = self._document_text(path)
+            cache_key = self._cache_key(text, source_url, context)
             grade = (
                 self._grade_memo.get(cache_key)
                 if self._cache_dir is None and (self._escalate_model or self._attempt_budget)
@@ -1247,7 +1242,7 @@ class DocumentReviewer:
             )
             if grade is not None:
                 try:
-                    sample = self._build_review_sample(self._document_text(path))
+                    sample = self._build_review_sample(text)
                     self._verify_evidence(grade, sample.split(_SAMPLE_SEPARATOR))
                 except ReviewError:
                     grade = None
@@ -1257,7 +1252,7 @@ class DocumentReviewer:
                 if failure is not None:
                     raise failure.exception()
                 grade = self._grade(
-                    path,
+                    text,
                     target_context=context,
                     source_url=source_url,
                     cache_key=cache_key,
