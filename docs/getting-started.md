@@ -71,12 +71,12 @@ and `.xlsx`. The `example` directory and file names come from `domain: example`,
 not a built-in county-specific workflow. These output files are generated
 locally; they are not shipped with the repository.
 
-The columns come from `schema.json` and the roster, with added `sources`,
-`confidence` and `evidence`. Roster mode emits one row per target, using `NA`
+The columns come from `schema.json` and the roster, with added `sources`
+and `evidence`. Roster mode emits one row per target, using `NA`
 for missing values; a row's presence does not prove its page was retrieved.
 Evidence fields carry checked quotes when available, while plain fields do
 not automatically gain quotes. See [Compilation](config-reference.md#compilation)
-for the evidence and confidence definitions.
+for the evidence definitions.
 
 The rest of this tutorial builds a domain of your own from `config/TEMPLATE.yaml`.
 Paths under `config/my_domain/` and `documents/my_domain/` are inputs you create,
@@ -171,8 +171,7 @@ pixi run --locked psweep compile --config config/my_domain/run.yaml
 Extraction writes one JSON per document to `outputs/my_domain/extracted/`;
 open a couple before scaling up. Compilation writes
 `outputs/my_domain/compiled/my_domain.csv` (and/or `.xlsx`). With a target
-roster it emits one row per target with `sources`, `confidence` and
-`evidence`.
+roster it emits one row per target with `sources` and `evidence`.
 
 For local documents, skip discovery and pass the folder:
 `psweep extract documents/my_domain/ --config …`.

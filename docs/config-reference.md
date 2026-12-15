@@ -1061,7 +1061,7 @@ compile emits one row per target in roster order. Agreeing values win; conflicts
 prefer target-scoped sources, then the value backed by most sources; missing
 values (null, blank, or an empty list or object) are `NA`. A list of primitives
 becomes one comma-joined cell; other lists and objects become compact JSON.
-Extra target columns pass through, plus `sources`, `confidence` and `evidence`
+Extra target columns pass through, plus `sources` and `evidence`
 (`{field: {value, url, support}}`, adding the `quote` of each
 [evidence field](schemas/best-practices.md#evidence-fields) and
 `conflict: true` when sources disagree). `support` is the number of distinct,
@@ -1078,16 +1078,6 @@ atomic unit). The representative pair comes first when it has both a URL and a
 quote. Blank URLs or quotes do not form citations. Use the field's pairs for
 attribution: the row-wide `sources` can include documents that support other
 fields.
-
-`confidence` is a row-level flag, not a quality score, and it is not derived
-from `support`. Without reconciliation it is the lowest level over the populated
-cells: `high` when two or more recorded sources agree, `medium` for one, `low`
-when a cell's sources conflicted; a row with no populated cell is `none`. With
-reconciliation it is `low` whenever the target needed arbitration or schema
-reconciliation (including abstained or unresolved units, even if another
-populated cell has several supporting URLs), otherwise `high` or `medium` from
-the weakest unit's source agreement. Manual or blank-URL sources still count
-toward this existing bookkeeping, which is why it can differ from `support`.
 
 Excel batches above 1,048,575 rows or with cells over 32,767 characters fail
 before export, with one exception: if only the added `citations` make a roster
@@ -1148,8 +1138,7 @@ before resolution, so two mirror URLs count once here but twice without
 reconciliation. Abstained units have no evidence entry. `_reconciliation` contains the reason,
 unresolved units and a `decisions/<hash>.json` alternatives reference relative
 to `outputs/<domain>/.reconciliation/`. These sidecars retain original competing
-observations without growing spreadsheet cells past Excel limits. Confidence
-is support bookkeeping, not certified truth or automatic model confidence.
+observations without growing spreadsheet cells past Excel limits.
 
 Verified content-addressed decisions and durable attempt receipts live in
 `.reconciliation/`; identity includes the observations, schema, instructions,

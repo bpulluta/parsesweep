@@ -233,7 +233,7 @@ def test_roster_projection_matches_with_reconciliation_enabled_or_disabled(setup
     plain = compiler()
     ordinary, _ = plain.compile_from_directory(records)
     assert list(ordinary) == list(reconciled)
-    for column in ("name", "answer", "qualifier", "context_note", "sources", "confidence"):
+    for column in ("name", "answer", "qualifier", "context_note", "sources"):
         assert ordinary[column].tolist() == reconciled[column].tolist()
     assert plain.roster_stats["roster_targets"] == len(reconciled)
 

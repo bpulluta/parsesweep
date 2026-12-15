@@ -110,7 +110,6 @@ ROSTER_HEADER = [
     "note",
     "geo_id",
     "sources",
-    "confidence",
     "evidence",
 ]
 QUOTES = {
@@ -207,7 +206,7 @@ def test_reference_assessment_masks_keep_blanks_distinct_from_labelled_absence(
             _table(
                 tmp_path / "p.csv",
                 ROSTER_HEADER,
-                [[t["state"], t["ahj"], "", "", "", t["geo_id"], "", "", ""] for t in TARGETS],
+                [[t["state"], t["ahj"], "", "", "", t["geo_id"], "", ""] for t in TARGETS],
             ),
             None,
         )
@@ -717,7 +716,7 @@ def test_values_unescape_csv_literal_and_map_na():
 
 def _roster_row(state, ahj, online="NA", fee="NA", evidence=None):
     geo = {t["ahj"]: t["geo_id"] for t in TARGETS}.get(ahj, "NA")
-    return [state, ahj, online, fee, "NA", geo, "NA", "none", json.dumps(evidence or {})]
+    return [state, ahj, online, fee, "NA", geo, "NA", json.dumps(evidence or {})]
 
 
 def test_roster_cells_come_from_evidence_and_references_by_key(tmp_path):

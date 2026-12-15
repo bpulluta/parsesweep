@@ -133,15 +133,13 @@ def test_one_row_per_target_in_roster_order(compiled):
         "note",
         "geo_id",
         "sources",
-        "confidence",
         "evidence",
     ]
 
 
-def test_target_without_records_is_all_na_with_no_confidence(compiled):
+def test_target_without_records_is_all_na(compiled):
     row = _row(compiled[1], "Boulder County")
     assert [row[c] for c in ("online", "stamp", "note", "sources")] == [NA] * 4
-    assert row["confidence"] == "none"
     assert json.loads(row["evidence"]) == {}
 
 
@@ -161,11 +159,10 @@ def test_agreement_across_two_documents_is_high(compiled):
     }
     assert evidence["stamp"]["url"] == "https://m.gov/a"
     assert evidence["stamp"]["support"] == 1
-    assert row["confidence"] == "medium"  # stamp has a single source
     assert row["sources"] == "https://m.gov/a; https://m.gov/b"
 
 
-def test_target_scope_wins_conflict_with_low_confidence(compiled):
+def test_target_scope_wins_conflict(compiled):
     row = _row(compiled[1], "Pima County")
     evidence = json.loads(row["evidence"])
     assert row["online"] == "No"
@@ -181,7 +178,6 @@ def test_target_scope_wins_conflict_with_low_confidence(compiled):
     assert row["note"] == "local"
     assert "quote" not in evidence["note"]
     assert "citations" not in evidence["note"]
-    assert row["confidence"] == "low"
     assert row["sources"] == "https://p.gov; https://shared.org"
 
 
@@ -222,7 +218,6 @@ def test_lists_and_objects_are_one_cell_and_empty_values_are_na(tmp_path):
     )
     assert json.loads(maricopa["evidence"])["documents"]["value"] == documents
     assert (pima["documents"], pima["fee"], pima["sources"]) == (NA, NA, NA)
-    assert pima["confidence"] == "none"
     assert json.loads(pima["evidence"]) == {}
 
 
@@ -248,13 +243,12 @@ def test_headers_use_titles_and_metadata_columns_stay_last(compiled):
         "note",
         "geo_id",
         "sources",
-        "confidence",
         "evidence",
     ]
 
 
 def test_passthrough_clashing_with_schema_field_is_rejected(tmp_path):
-    targets = [{"state": "AZ", "ahj": "Pima County", "confidence": "x"}]
+    targets = [{"state": "AZ", "ahj": "Pima County", "sources": "x"}]
     compiler = DataCompiler(
         _metadata(tmp_path),
         inputs={"targets": targets, "partition_by": ["state", "ahj"]},
@@ -322,7 +316,6 @@ def test_numeric_agreement_and_punctuation_conflict(tmp_path):
     assert "conflict" not in evidence["online"]
     assert evidence["note"]["conflict"] is True
     assert compiler.roster_stats["conflicts"] == 1
-    assert _row(frame, "Maricopa County")["confidence"] == "low"
 
 
 def test_agreeing_cell_cites_the_targets_own_page_over_a_shared_listing(tmp_path):
@@ -366,7 +359,6 @@ def test_agreeing_cell_cites_the_targets_own_page_over_a_shared_listing(tmp_path
             {"url": "https://shared.org/list", "quote": "Second excerpt"},
         ],
     }
-    assert row["confidence"] == "high"
 
 
 @pytest.mark.parametrize("formats", [["excel"], ["csv", "excel"]])
