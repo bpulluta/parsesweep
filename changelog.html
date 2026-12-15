@@ -375,6 +375,22 @@
 and this project adheres to <a class="reference external" href="https://semver.org/spec/v2.0.0.html">Semantic Versioning</a>.</p>
 <section id="unreleased">
 <h2><a class="reference external" href="https://github.com/bpulluta/parsesweep/compare/v2.0.1...HEAD">Unreleased</a><a class="headerlink" href="#unreleased" title="Link to this heading">¶</a></h2>
+<section id="removed-roster-confidence-column">
+<h3>Removed (roster <code class="docutils literal notranslate"><span class="pre">confidence</span></code> column)<a class="headerlink" href="#removed-roster-confidence-column" title="Link to this heading">¶</a></h3>
+<ul class="simple">
+<li><p>Roster-mode tables no longer emit the row-level <code class="docutils literal notranslate"><span class="pre">confidence</span></code> column. It was
+not a quality score: with reconciliation it read <code class="docutils literal notranslate"><span class="pre">low</span></code> whenever any field in
+the row needed arbitration, so adding sources made it lower. Per-field
+<code class="docutils literal notranslate"><span class="pre">evidence</span></code> already carries the useful signals (<code class="docutils literal notranslate"><span class="pre">support</span></code>, <code class="docutils literal notranslate"><span class="pre">conflict</span></code>,
+<code class="docutils literal notranslate"><span class="pre">citations</span></code> and, with reconciliation, <code class="docutils literal notranslate"><span class="pre">resolution</span></code> and <code class="docutils literal notranslate"><span class="pre">_reconciliation</span></code>).</p></li>
+<li><p>Configs that name <code class="docutils literal notranslate"><span class="pre">confidence</span></code> in <code class="docutils literal notranslate"><span class="pre">compilation.output.column_order</span></code> or
+<code class="docutils literal notranslate"><span class="pre">exclude_fields</span></code> now fail with the existing unknown-header error; remove the
+entry. A target roster may now use a <code class="docutils literal notranslate"><span class="pre">confidence</span></code> passthrough column.</p></li>
+<li><p>Cache impact: the roster evidence version is bumped, so existing roster tables
+recompile once, without LLM calls. Reconciliation decisions, extraction,
+review and validation-judge caches are unaffected.</p></li>
+</ul>
+</section>
 <section id="added-reconciliation-as-of-date">
 <h3>Added (reconciliation as-of date)<a class="headerlink" href="#added-reconciliation-as-of-date" title="Link to this heading">¶</a></h3>
 <ul class="simple">
@@ -1787,6 +1803,7 @@ CLI, YAML config, and JSON-schema-driven extraction.</p>
             <ul>
 <li><a class="reference internal" href="#">Changelog</a><ul>
 <li><a class="reference internal" href="#unreleased">Unreleased</a><ul>
+<li><a class="reference internal" href="#removed-roster-confidence-column">Removed (roster <code class="docutils literal notranslate"><span class="pre">confidence</span></code> column)</a></li>
 <li><a class="reference internal" href="#added-reconciliation-as-of-date">Added (reconciliation as-of date)</a></li>
 <li><a class="reference internal" href="#added-command-audit-logs">Added (command audit logs)</a></li>
 <li><a class="reference internal" href="#fixed-bracketed-cli-text">Fixed (bracketed CLI text)</a></li>

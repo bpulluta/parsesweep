@@ -176,8 +176,8 @@ Deduplication identity is schema-owned: set
 ### Many documents describe the same entity
 
 Declare the entities as a roster (`discovery.targets` + `partition_by`):
-compile then emits one row per target with `sources`, `confidence` and
-`evidence`, reconciling values across that target's documents.
+compile then emits one row per target with `sources` and `evidence`,
+reconciling values across that target's documents.
 
 ## Validation
 

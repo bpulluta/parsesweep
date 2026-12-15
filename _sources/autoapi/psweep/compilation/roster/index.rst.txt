@@ -58,7 +58,7 @@ Module Contents
    Project both roster resolvers to one deterministic output-column contract.
 
 
-.. py:function:: roster_row(row: dict, extras: dict, sources: collections.abc.Iterable[str], confidence: str, evidence: dict) -> dict
+.. py:function:: roster_row(row: dict, extras: dict, sources: collections.abc.Iterable[str], evidence: dict) -> dict
 
    Assemble the shared roster output envelope around resolver-specific evidence.
 

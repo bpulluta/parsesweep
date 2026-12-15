@@ -448,12 +448,12 @@ schema-feedback generation and cached work.</p>
 and <code class="docutils literal notranslate"><span class="pre">.xlsx</span></code>. The <code class="docutils literal notranslate"><span class="pre">example</span></code> directory and file names come from <code class="docutils literal notranslate"><span class="pre">domain:</span> <span class="pre">example</span></code>,
 not a built-in county-specific workflow. These output files are generated
 locally; they are not shipped with the repository.</p>
-<p>The columns come from <code class="docutils literal notranslate"><span class="pre">schema.json</span></code> and the roster, with added <code class="docutils literal notranslate"><span class="pre">sources</span></code>,
-<code class="docutils literal notranslate"><span class="pre">confidence</span></code> and <code class="docutils literal notranslate"><span class="pre">evidence</span></code>. Roster mode emits one row per target, using <code class="docutils literal notranslate"><span class="pre">NA</span></code>
+<p>The columns come from <code class="docutils literal notranslate"><span class="pre">schema.json</span></code> and the roster, with added <code class="docutils literal notranslate"><span class="pre">sources</span></code>
+and <code class="docutils literal notranslate"><span class="pre">evidence</span></code>. Roster mode emits one row per target, using <code class="docutils literal notranslate"><span class="pre">NA</span></code>
 for missing values; a row’s presence does not prove its page was retrieved.
 Evidence fields carry checked quotes when available, while plain fields do
 not automatically gain quotes. See <a class="reference internal" href="config-reference.html#compilation"><span class="std std-ref">Compilation</span></a>
-for the evidence and confidence definitions.</p>
+for the evidence definitions.</p>
 <p>The rest of this tutorial builds a domain of your own from <code class="docutils literal notranslate"><span class="pre">config/TEMPLATE.yaml</span></code>.
 Paths under <code class="docutils literal notranslate"><span class="pre">config/my_domain/</span></code> and <code class="docutils literal notranslate"><span class="pre">documents/my_domain/</span></code> are inputs you create,
 not additional bundled data.</p>
@@ -539,8 +539,7 @@ pixi<span class="w"> </span>run<span class="w"> </span>--locked<span class="w"> 
 <p>Extraction writes one JSON per document to <code class="docutils literal notranslate"><span class="pre">outputs/my_domain/extracted/</span></code>;
 open a couple before scaling up. Compilation writes
 <code class="docutils literal notranslate"><span class="pre">outputs/my_domain/compiled/my_domain.csv</span></code> (and/or <code class="docutils literal notranslate"><span class="pre">.xlsx</span></code>). With a target
-roster it emits one row per target with <code class="docutils literal notranslate"><span class="pre">sources</span></code>, <code class="docutils literal notranslate"><span class="pre">confidence</span></code> and
-<code class="docutils literal notranslate"><span class="pre">evidence</span></code>.</p>
+roster it emits one row per target with <code class="docutils literal notranslate"><span class="pre">sources</span></code> and <code class="docutils literal notranslate"><span class="pre">evidence</span></code>.</p>
 <p>For local documents, skip discovery and pass the folder:
 <code class="docutils literal notranslate"><span class="pre">psweep</span> <span class="pre">extract</span> <span class="pre">documents/my_domain/</span> <span class="pre">--config</span> <span class="pre">…</span></code>.</p>
 </section>
