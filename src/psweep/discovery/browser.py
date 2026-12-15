@@ -21,6 +21,8 @@ import contextlib
 import time
 import os
 import re
+import shutil
+import subprocess  # noqa: S404 - operator-provisioned browser executable
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Self
@@ -63,13 +65,92 @@ def browser_available() -> bool:
 
 
 def _resolve_chrome_service() -> Any:
-    """Require a pre-provisioned driver; never download executable code at runtime."""
+    """Resolve an installed ChromeDriver and require its major to match Chrome."""
     from selenium.webdriver.chrome.service import Service
 
-    driver = os.environ.get("PSWEEP_CHROMEDRIVER", "")
-    if not driver or not Path(driver).is_file() or not os.access(driver, os.X_OK):
-        raise BrowserUnavailableError("PSWEEP_CHROMEDRIVER must name an installed executable")
-    return Service(driver)
+    chrome = _resolve_chrome_binary()
+    chrome_major = _browser_major(chrome)
+    if chrome_major is None:
+        raise BrowserUnavailableError("Installed Chrome version could not be determined")
+
+    for candidate in _chrome_driver_candidates():
+        if not candidate.is_file() or not os.access(candidate, os.X_OK):
+            continue
+        driver_major = _browser_major(candidate)
+        if driver_major is None:
+            continue
+        if driver_major == chrome_major:
+            return Service(str(candidate))
+
+    configured = os.environ.get("PSWEEP_CHROMEDRIVER", "")
+    detail = (
+        f"PSWEEP_CHROMEDRIVER={configured!r}"
+        if configured
+        else "no configured or discovered ChromeDriver"
+    )
+    raise BrowserUnavailableError(
+        f"Chrome {chrome_major} has no matching installed ChromeDriver ({detail}); "
+        "install ChromeDriver from the Chrome for Testing release matching the browser"
+    )
+
+
+def _resolve_chrome_binary() -> Path:
+    """Find the local Chrome/Chromium executable without downloading one."""
+    configured = os.environ.get("PSWEEP_CHROME_BINARY", "")
+    candidates = [Path(configured)] if configured else []
+    for name in ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "chrome"):
+        resolved = shutil.which(name)
+        if resolved:
+            candidates.append(Path(resolved))
+    candidates.extend(
+        Path(path)
+        for path in (
+            "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+            "/Applications/Chromium.app/Contents/MacOS/Chromium",
+            "/Applications/Google Chrome Canary.app/Contents/MacOS/Google Chrome Canary",
+        )
+    )
+    for candidate in candidates:
+        if candidate.is_file() and os.access(candidate, os.X_OK):
+            return candidate
+    raise BrowserUnavailableError("Google Chrome or Chromium is not installed")
+
+
+def _chrome_driver_candidates() -> list[Path]:
+    """List pre-provisioned drivers; never fetch an executable at runtime."""
+    configured = os.environ.get("PSWEEP_CHROMEDRIVER", "")
+    candidates = [Path(configured)] if configured else []
+    resolved = shutil.which("chromedriver")
+    if resolved:
+        candidates.append(Path(resolved))
+    candidates.extend(
+        Path(path)
+        for path in (
+            Path.home() / ".local/bin/chromedriver",
+            "/opt/homebrew/bin/chromedriver",
+            "/usr/local/bin/chromedriver",
+        )
+    )
+    candidates.extend(sorted(Path.home().glob(".cache/selenium/chromedriver/*/*/chromedriver")))
+    candidates.extend(sorted(Path.home().glob(".cache/selenium/chromedriver/*/chromedriver")))
+    return list(dict.fromkeys(candidates))
+
+
+def _browser_major(path: Path) -> int | None:
+    """Read a Chrome/ChromeDriver major version from its local executable."""
+    try:
+        completed = subprocess.run(  # noqa: S603 - operator-provisioned executable
+            [str(path), "--version"],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    output = f"{completed.stdout}\n{completed.stderr}"
+    match = re.search(r"\b(\d{1,3})\.", output)
+    return int(match.group(1)) if match else None
 
 
 class BrowserSession:
@@ -113,6 +194,7 @@ class BrowserSession:
         from selenium.webdriver.chrome.options import Options
 
         opts = Options()
+        opts.binary_location = str(_resolve_chrome_binary())
         if self._headless:
             opts.add_argument("--headless=new")
         for arg in (

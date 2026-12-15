@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed (browser driver compatibility)
+- Headless browser discovery now resolves a pre-provisioned Chrome/Chromium binary
+  and refuses to start when the installed ChromeDriver has a different major
+  version. It accepts `PSWEEP_CHROME_BINARY` and `PSWEEP_CHROMEDRIVER` overrides,
+  discovers standard local executables, and never downloads browser software at
+  runtime. This fixes JS-shell rendering across discovery domains without
+  domain-specific configuration.
+- Cache impact: no extraction, review or reconciliation cache key changes.
+  Browser-rendered document text replaces a downloaded JS shell, so a later
+  review/extraction regrade is possible only for the affected documents.
+
 ### Removed (roster `confidence` column)
 - Roster-mode tables no longer emit the row-level `confidence` column. It was
   not a quality score: with reconciliation it read `low` whenever any field in

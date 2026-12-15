@@ -713,6 +713,57 @@ def test_crawl_browser_sends_the_configured_user_agent(monkeypatch, connector):
     assert {k.lower(): v for k, v in opened[0].items()}["user-agent"] == "Operator/1"
 
 
+def test_chrome_service_requires_matching_major(tmp_path, monkeypatch):
+    import psweep.discovery.browser as browser_mod
+
+    chrome = tmp_path / "chrome"
+    chrome.touch()
+    chrome.chmod(0o755)
+    driver = tmp_path / "chromedriver"
+    driver.touch()
+    driver.chmod(0o755)
+    monkeypatch.setattr(browser_mod, "_resolve_chrome_binary", lambda: chrome)
+    monkeypatch.setattr(browser_mod, "_chrome_driver_candidates", lambda: [driver])
+    monkeypatch.setattr(browser_mod, "_browser_major", lambda path: 159 if path == chrome else 157)
+
+    with pytest.raises(browser_mod.BrowserUnavailableError, match=r"Chrome 159.*ChromeDriver"):
+        browser_mod._resolve_chrome_service()
+
+
+def test_chrome_service_accepts_matching_major(tmp_path, monkeypatch):
+    import psweep.discovery.browser as browser_mod
+
+    chrome = tmp_path / "chrome"
+    chrome.touch()
+    chrome.chmod(0o755)
+    driver = tmp_path / "chromedriver"
+    driver.touch()
+    driver.chmod(0o755)
+    monkeypatch.setattr(browser_mod, "_resolve_chrome_binary", lambda: chrome)
+    monkeypatch.setattr(browser_mod, "_chrome_driver_candidates", lambda: [driver])
+    monkeypatch.setattr(browser_mod, "_browser_major", lambda _path: 159)
+
+    service = browser_mod._resolve_chrome_service()
+
+    assert service.path == str(driver)
+
+
+def test_chrome_binary_and_driver_environment_override(tmp_path, monkeypatch):
+    import psweep.discovery.browser as browser_mod
+
+    chrome = tmp_path / "chrome"
+    chrome.touch()
+    chrome.chmod(0o755)
+    driver = tmp_path / "chromedriver"
+    driver.touch()
+    driver.chmod(0o755)
+    monkeypatch.setenv("PSWEEP_CHROME_BINARY", str(chrome))
+    monkeypatch.setenv("PSWEEP_CHROMEDRIVER", str(driver))
+
+    assert browser_mod._resolve_chrome_binary() == chrome
+    assert browser_mod._chrome_driver_candidates()[0] == driver
+
+
 def test_browser_session_user_agent_follows_request_headers():
     from psweep.discovery.browser import BrowserSession
     from psweep.discovery.constants import USER_AGENT
