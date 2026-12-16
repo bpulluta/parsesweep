@@ -1562,6 +1562,22 @@ def test_source_only_review_settings_resolve_without_targets(tmp_path: Path):
     assert review["model"] == "secondary"
 
 
+def test_newest_coverage_config_resolves_and_rejects_unknown_labels(tmp_path: Path):
+    body = SOURCE_ONLY_REVIEW_YAML.replace(
+        "    keep_top: 5\n",
+        "    keep_top: 5\n"
+        "    coverage:\n"
+        "      status: Current status of the facility.\n"
+        "    newest_coverage: [status]\n",
+    )
+    resolved = _resolve_discover(tmp_path, body)
+    assert resolved["document_review"]["newest_coverage"] == ["status"]
+
+    invalid = body.replace("newest_coverage: [status]", "newest_coverage: [missing]")
+    with pytest.raises(RuntimeConfigError, match="newest_coverage"):
+        _resolve_discover(tmp_path, invalid)
+
+
 @pytest.mark.parametrize(
     ("old", "new", "match"),
     [

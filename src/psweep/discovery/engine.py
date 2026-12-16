@@ -47,7 +47,7 @@ from psweep.utils.file_io import atomic_write, atomic_json
 from psweep.workspace import Workspace
 from .connectors import DiggerInput, resolve_digger_connector
 from .targets import TARGET_INPUT_FIELDS, identify_target, target_identity
-from .review_policy import iter_review_scopes, render_review_scope
+from .review_policy import iter_review_scopes, render_review_scope, validate_review_policy
 from .constants import (
     DEFAULT_CLASSIFIER_ACTION,
     DEFAULT_CLASSIFIER_MIN_REQUIRED_MATCHES,
@@ -4218,6 +4218,7 @@ class DiscoveryEngine:
             coverage=review_cfg.get("coverage"),
             escalate_model=review_cfg.get("escalate_model"),
             prefer_newest=review_cfg.get("prefer_newest", DEFAULT_REVIEW_PREFER_NEWEST),
+            newest_coverage=review_cfg.get("newest_coverage"),
             attempt_budget=attempt_budget,
             max_per_host_per_target=max_per_host_per_target,
         )
@@ -4827,10 +4828,16 @@ class DiscoveryEngine:
             and str(request.document_review.get("document_description") or "").strip()
         ):
             raise ValueError("search.fallback_queries requires document_review")
-        # Direct callers receive the same before-request template safety as
-        # config/CLI preflight; target hints are not partition identity.
+        # Direct callers receive the same before-request policy and template
+        # safety as config/CLI preflight; target hints are not partition identity.
         if request.document_review or request.fallback_queries:
             review = request.document_review or {}
+            validate_review_policy(
+                review.get("context_fields"),
+                review.get("coverage"),
+                prefer_newest=review.get("prefer_newest", DEFAULT_REVIEW_PREFER_NEWEST),
+                newest_coverage=review.get("newest_coverage"),
+            )
             for _ in iter_review_scopes(
                 str(review.get("document_description") or ""),
                 review.get("context_fields"),

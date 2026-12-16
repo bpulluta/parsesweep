@@ -233,7 +233,11 @@ def test_source_context_canonical_collision_is_explicit(tmp_path):
 
 
 @pytest.mark.parametrize("change", ["target", "model_alias", "max_chars", "keywords"])
-def test_grade_cache_includes_all_effective_inputs(tmp_path, change):
+def test_grade_cache_includes_all_effective_inputs(tmp_path, change, monkeypatch):
+    monkeypatch.setattr(
+        "psweep.extraction.document_utils.extract_text_from_document",
+        lambda path: "synthetic content " * 20,
+    )
     path = tmp_path / "comment.pdf"
     path.write_text("synthetic content")
     record = {
@@ -342,6 +346,10 @@ def test_full_mocked_discover_curate_preserves_partial_and_distinct_sources(monk
         return FakeResponse(url=final, chunks=[b"%PDF\n" + url.encode()])
 
     monkeypatch.setattr("psweep.discovery.network.request_get", fetch)
+    monkeypatch.setattr(
+        "psweep.extraction.document_utils.extract_text_from_document",
+        lambda path: f"{path.read_text()} " + "synthetic records " * 100,
+    )
     monkeypatch.setattr(DocumentReviewer, "_ensure_client", lambda self: object())
     monkeypatch.setattr(
         DocumentReviewer,
@@ -548,11 +556,11 @@ def test_review_failure_does_not_curate_every_download_or_reuse_stale_grade(
     if failure == "stale_grade":
         record.update(review_relevance=0.9, review_is_primary=True, review_selected=True)
     reviewer = DocumentReviewer(document_description="synthetic")
+    monkeypatch.setattr(
+        "psweep.extraction.document_utils.extract_text_from_document",
+        lambda _path: "readable document evidence " * 100,
+    )
     if failure == "unavailable":
-        monkeypatch.setattr(
-            "psweep.extraction.document_utils.extract_text_from_document",
-            lambda _path: "readable document evidence " * 100,
-        )
         reviewer._ensure_client = Mock(side_effect=ValueError("no credentials"))
     else:
         reviewer._ensure_client = object
@@ -587,7 +595,6 @@ def test_cached_raw_grade_is_independent_of_pdf_dedup_selection(tmp_path):
         "doc_kind": "record",
         "reason": "original raw grade",
     }
-    reviewer._find_redundant_docs = lambda records: {1}
     reviewer.review(records, [])
     assert sum(record["review_selected"] for record in records) == 1
     assert records[1]["review_grade"]["reason"] == "original raw grade"
@@ -755,7 +762,7 @@ def test_configured_urls_are_always_kept_while_crawled_children_are_filtered(
             return FakeResponse(url=url, content_type="text/html", text=pages[url])
         return FakeResponse(url=url, chunks=[b"%PDF\n" + url.encode()])
 
-    def grade(self, path, target_context="", source_url="", *, cache_key=""):
+    def grade(self, text, target_context="", source_url="", *, cache_key=""):
         relevance = 0.9 if source_url.endswith("best.pdf") else 0.2
         return {
             "is_primary": relevance > 0.5,
@@ -766,6 +773,10 @@ def test_configured_urls_are_always_kept_while_crawled_children_are_filtered(
         }
 
     monkeypatch.setattr("psweep.discovery.network.request_get", fetch)
+    monkeypatch.setattr(
+        "psweep.extraction.document_utils.extract_text_from_document",
+        lambda path: f"{path.read_text()} " + "synthetic source " * 100,
+    )
     monkeypatch.setattr(DocumentReviewer, "_ensure_client", lambda self: object())
     monkeypatch.setattr(DocumentReviewer, "_grade", grade)
     request = _request(

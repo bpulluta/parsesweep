@@ -28,7 +28,7 @@ def identities(tmp_path, monkeypatch, models):
             inputs, route, loc, file, [doc], {doc: "digest"}, {}, {}, None, {}, {doc: None}, {}
         )[doc],
         "locator": PageLocator("rates", model="secondary", models=models)._fingerprint(),
-        "review": reviewer._cache_key(str(file)),
+        "review": reviewer._cache_key("fixture"),
         "breaker": reviewer._route_key("primary"),
         "reconciliation": resolve_model({}, inputs)[1],
         "judge": judge_identity("primary", models=models),
@@ -45,7 +45,7 @@ def test_no_params_goldens(tmp_path, monkeypatch):
     assert identities(tmp_path, monkeypatch, models) == {
         "extraction": "f622706bc95817c5ab105c1aed90ff7c8b5c6f5bb010de00dfbe3f11693ac6c3",
         "locator": "8d429765df8cacb670f7a4053cc2c55c5bd0fb3507fd302750f0a45abc2449eb",
-        "review": "a37df63df6b00453e86e3cf0746ecd9cfdce4689571d0cd5729d3093b68e6a9f",
+        "review": "b780261c3bb075bac497556ab528e1e3b2d7f5fb40a342c3df0e1390313d2bee",
         "breaker": (
             '{"base_url": "https://proxy.invalid/v1", "model": "gpt-6.2-sol", "provider": "openai"}'
         ),

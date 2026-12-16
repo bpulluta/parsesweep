@@ -62,9 +62,9 @@ def _stub_grades(reviewer: DocumentReviewer, grades: dict[str, dict]) -> None:
     """Replace grading with intentional complete-contract orchestration fixtures."""
     for grade in grades.values():
         grade["evidence"] = _evidence("dummy")
-    reviewer._document_text = lambda _path: "dummy " * 100
+    reviewer._document_text = lambda path: f"{Path(path).name} " + "dummy " * 100
     reviewer._ensure_client = object  # type: ignore[method-assign]
-    reviewer._grade = lambda p, **kw: grades.get(Path(p).name)  # type: ignore[method-assign]
+    reviewer._grade = lambda text, **kw: grades.get(text.split(" ", 1)[0])  # type: ignore[method-assign]
 
 
 def test_seed_only_review_preserves_shared_cap(tmp_path):
@@ -93,9 +93,6 @@ def test_malformed_cache_shape_is_a_miss(tmp_path):
     reviewer = DocumentReviewer(
         document_description="records", cache_dir=tmp_path / ".review_cache"
     )
-    cache = tmp_path / ".review_cache" / f"{reviewer._cache_key(record['path'])}.json"
-    cache.parent.mkdir()
-    cache.write_text("[]")
     _stub_grades(
         reviewer,
         {
@@ -107,6 +104,10 @@ def test_malformed_cache_shape_is_a_miss(tmp_path):
             }
         },
     )
+    key = reviewer._cache_key(reviewer._document_text(record["path"]))
+    cache = tmp_path / ".review_cache" / f"{key}.json"
+    cache.parent.mkdir()
+    cache.write_text("[]")
     reviewer.review([record], [])
     assert record["review_selected"] and not record["review_cached"]
 
@@ -263,7 +264,7 @@ class TestReviewGradeCache:
         def _boom(_p):  # pragma: no cover - asserts no LLM call on cache hit
             raise AssertionError("LLM grade should not be called on cache hit")
 
-        r2._document_text = lambda _path: "dummy " * 100
+        r2._document_text = r1._document_text
         r2._ensure_client = object  # type: ignore[method-assign]
         r2._grade = _boom  # type: ignore[method-assign]
         rec2 = dict(rec)
@@ -316,11 +317,11 @@ class TestReviewGradeCache:
         r2 = DocumentReviewer(document_description="public comments", cache_dir=cache)
         seen: list[str] = []
 
-        def _grade(p, **kw):
+        def _grade(_text, **kw):
             seen.append(kw.get("source_url", ""))
-            return grades[Path(p).name]
+            return grades["comment.pdf"]
 
-        r2._document_text = lambda _path: "dummy " * 100
+        r2._document_text = r1._document_text
         r2._ensure_client = object  # type: ignore[method-assign]
         r2._grade = _grade  # type: ignore[method-assign]
         rec2 = dict(rec)
@@ -337,12 +338,11 @@ class TestReviewGradeCache:
         r3.review([rec3], [])
         assert rec3.get("review_cached") is True
 
-    def test_url_less_record_cache_key_unchanged(self, tmp_path: Path):
-        rec = _record(tmp_path, "ordinance.pdf", "County A")
+    def test_url_less_record_cache_key_unchanged(self):
         reviewer = DocumentReviewer(document_description="desc")
-        assert reviewer._cache_key(rec["path"]) == reviewer._cache_key(rec["path"], source_url="")
-        assert reviewer._cache_key(rec["path"]) != reviewer._cache_key(
-            rec["path"], source_url="https://dps.ny.gov/a.pdf"
+        assert reviewer._cache_key("text") == reviewer._cache_key("text", source_url="")
+        assert reviewer._cache_key("text") != reviewer._cache_key(
+            "text", source_url="https://dps.ny.gov/a.pdf"
         )
 
 
@@ -486,8 +486,8 @@ class TestByteIdenticalDedup:
             {"path": a.as_posix(), "content_hash": "deadbeef", "review_relevance": 0.9},
             {"path": b.as_posix(), "content_hash": "deadbeef", "review_relevance": 0.1},
         ]
-        redundant = DocumentReviewer._find_byte_identical_duplicates(records)
-        assert redundant == {1}  # higher-ranked index 0 is kept
+        groups = DocumentReviewer._byte_duplicate_groups(records)
+        assert groups == [{0, 1}]
 
     def test_falls_back_to_hashing_when_hash_absent(self, tmp_path: Path):
         # No stored hash -> hash the files from disk; identical bytes dedup.
@@ -499,23 +499,24 @@ class TestByteIdenticalDedup:
             {"path": a.as_posix(), "review_relevance": 0.5},
             {"path": b.as_posix(), "review_relevance": 0.2},
         ]
-        redundant = DocumentReviewer._find_byte_identical_duplicates(records)
-        assert redundant == {1}
+        assert DocumentReviewer._byte_duplicate_groups(records) == [{0, 1}]
 
-    def test_rehashes_browser_escalated_stale_hash(self, tmp_path: Path):
-        # Browser escalation rewrites files in place, so their stored hash is
-        # stale. Two escalated files sharing a stale hash but with different
-        # on-disk bytes must NOT be deduped -> the file is re-hashed.
+    @pytest.mark.parametrize("rewritten", ["browser_escalated", "code_host_adapter"])
+    def test_rehashes_rewritten_stale_hash(self, tmp_path: Path, rewritten):
+        # Browser/code-host rewrites invalidate the download-time hash.
         a = tmp_path / "a.html"
         a.write_text("rendered-A", encoding="utf-8")
         b = tmp_path / "b.html"
         b.write_text("rendered-B", encoding="utf-8")
         records = [
-            {"path": a.as_posix(), "content_hash": "stale", "browser_escalated": True},
-            {"path": b.as_posix(), "content_hash": "stale", "browser_escalated": True},
+            {"path": a.as_posix(), "content_hash": "stale", rewritten: True},
+            {"path": b.as_posix(), "content_hash": "stale", rewritten: True},
         ]
-        redundant = DocumentReviewer._find_byte_identical_duplicates(records)
-        assert redundant == set()
+        assert DocumentReviewer._byte_duplicate_groups(records) == []
+
+    def test_unreadable_files_have_independent_byte_identity(self, tmp_path):
+        records = [{"path": str(tmp_path / f"missing-{i}.pdf")} for i in range(2)]
+        assert DocumentReviewer._byte_duplicate_groups(records) == []
 
 
 class _LevelClient(MeteredReviewClient):
@@ -915,7 +916,8 @@ def _redundant(*records, prefer_newest=False, coverage=("a", "b")):
         coverage={label: label for label in coverage},
         prefer_newest=prefer_newest and not coverage,
     )
-    return reviewer._find_redundant_docs(list(records))
+    _replacements, preferred = reviewer._redundant_replacements(list(records))
+    return {i for i, keepers in enumerate(preferred) if keepers}
 
 
 def test_identical_evidence_drops_all_but_the_best_ranked_copy():
@@ -1012,18 +1014,17 @@ def test_prefer_newest_notes_undated_candidates_only_when_contested(tmp_path):
     assert not any("could not date" in note for note in notes)
 
 
-def test_edition_date_wording_is_opt_in_for_prompt_and_cache(tmp_path):
-    path = _record(tmp_path, "one.pdf", "T")["path"]
+def test_edition_date_wording_is_opt_in_for_prompt_and_cache():
     default = DocumentReviewer(document_description="records")
     newest = DocumentReviewer(document_description="records", prefer_newest=True)
     assert default._review_prompt is document_reviewer._REVIEW_PROMPT
     assert "quote: publication-date support" in default._review_prompt
     assert "publication or effective date" in newest._review_prompt
     assert "publication or effective date" not in default._review_prompt
-    assert default._cache_key(path) != newest._cache_key(path)
-    assert default._cache_key(path) == DocumentReviewer(document_description="records")._cache_key(
-        path
-    )
+    assert default._cache_key("text") != newest._cache_key("text")
+    assert default._cache_key("text") == DocumentReviewer(
+        document_description="records"
+    )._cache_key("text")
 
 
 def test_prefer_newest_rejects_coverage_and_non_booleans():
@@ -1082,10 +1083,20 @@ def test_greedy_coverage_retains_complementary_sources_before_provenance(tmp_pat
     assert [r["review_selected"] for r in records] == [True, False, True]
 
 
-def _select(tmp_path, docs, *, keep_top, coverage=None, dates=None):
+def _select(
+    tmp_path,
+    docs,
+    *,
+    keep_top,
+    coverage=None,
+    dates=None,
+    date_precisions=None,
+    newest_coverage=None,
+    max_per_host_per_target=0,
+):
     """Review stubbed same-scope docs ``(url, labels, relevance)``; return selected URLs.
 
-    ``dates`` maps a URL to its day-precision source date.
+    ``dates`` maps a URL to a source date, with day precision by default.
     """
     records = []
     grades = {}
@@ -1097,13 +1108,19 @@ def _select(tmp_path, docs, *, keep_top, coverage=None, dates=None):
         keep_top=keep_top,
         deduplicate_redundant=False,
         coverage=coverage and {label: label for label in coverage},
+        newest_coverage=newest_coverage,
+        max_per_host_per_target=max_per_host_per_target,
     )
     _stub_grades(reviewer, grades)
     for index, (url, labels, _relevance) in enumerate(docs):
         evidence = grades[f"{index}.txt"]["evidence"]
         evidence["coverage"] = {label: {"quote": "dummy"} for label in labels}
         if url in (dates or {}):
-            evidence["source_date"] = {"value": dates[url], "precision": "day", "quote": "dummy"}
+            evidence["source_date"] = {
+                "value": dates[url],
+                "precision": (date_precisions or {}).get(url, "day"),
+                "quote": "dummy",
+            }
     reviewer.review(records, [])
     return [r["url"] for r in records if r["review_selected"]]
 
@@ -1153,6 +1170,670 @@ def test_differing_grades_still_outrank_coverage_balance(tmp_path):
         "https://a.gov/both",
         "https://b.gov/narrow",
     ]
+
+
+def test_newest_coverage_selects_freshest_best_grade_before_normal_coverage(tmp_path):
+    docs = [
+        ("https://a.gov/old", ("announcement", "construction", "status"), 0.75),
+        ("https://b.gov/current", ("status",), 0.75),
+        ("https://z.gov/empty", (), 1.0),
+    ]
+    dates = {"https://a.gov/old": "2025-12-22", "https://b.gov/current": "2026-03-12"}
+    assert set(
+        _select(
+            tmp_path,
+            docs,
+            keep_top=2,
+            coverage=("announcement", "construction", "status"),
+            dates=dates,
+            newest_coverage=["status"],
+        )
+    ) == {"https://b.gov/current", "https://a.gov/old"}
+
+
+def test_newest_coverage_does_not_outrank_a_higher_grade(tmp_path):
+    docs = [
+        ("https://a.gov/older-grade-four", ("status",), 1.0),
+        ("https://b.gov/newer-grade-three", ("status",), 0.75),
+    ]
+    dates = {
+        "https://a.gov/older-grade-four": "2025-12-22",
+        "https://b.gov/newer-grade-three": "2026-03-12",
+    }
+    assert _select(
+        tmp_path,
+        docs,
+        keep_top=1,
+        coverage=("status",),
+        dates=dates,
+        newest_coverage=["status"],
+    ) == ["https://a.gov/older-grade-four"]
+
+
+def test_newest_coverage_ignores_undated_and_nonprimary_carriers(tmp_path):
+    docs = [
+        ("https://a.gov/undated", ("status",), 1.0),
+        ("https://b.gov/dated", ("status",), 0.75),
+        ("https://c.gov/nonprimary", ("status",), 0.5),
+    ]
+    dates = {
+        "https://b.gov/dated": "2025-12-22",
+        "https://c.gov/nonprimary": "2026-03-12",
+    }
+    assert _select(
+        tmp_path,
+        docs,
+        keep_top=1,
+        coverage=("status",),
+        dates=dates,
+        newest_coverage=["status"],
+    ) == ["https://b.gov/dated"]
+
+
+@pytest.mark.parametrize(
+    ("dates", "precisions", "expected"),
+    [
+        (
+            {"https://a.gov/year": "2026", "https://b.gov/day": "2026-03-12"},
+            {"https://a.gov/year": "year", "https://b.gov/day": "day"},
+            "https://b.gov/day",
+        ),
+        (
+            {"https://a.gov/year": "2027", "https://b.gov/day": "2026-12-31"},
+            {"https://a.gov/year": "year", "https://b.gov/day": "day"},
+            "https://a.gov/year",
+        ),
+    ],
+)
+def test_newest_coverage_compares_date_precision_bounds(tmp_path, dates, precisions, expected):
+    docs = [
+        ("https://a.gov/year", ("status",), 0.75),
+        ("https://b.gov/day", ("status",), 0.75),
+    ]
+    assert _select(
+        tmp_path,
+        docs,
+        keep_top=1,
+        coverage=("status",),
+        dates=dates,
+        date_precisions=precisions,
+        newest_coverage=["status"],
+    ) == [expected]
+
+
+def test_newest_coverage_honours_host_cap_and_uses_next_eligible_carrier(tmp_path):
+    docs = [
+        ("https://a.gov/announcement", ("announcement",), 0.75),
+        ("https://a.gov/new-status", ("status",), 0.75),
+        ("https://b.gov/older-status", ("status",), 0.75),
+        ("https://c.gov/older-announcement", ("announcement",), 0.75),
+    ]
+    dates = {
+        "https://a.gov/announcement": "2026-01-01",
+        "https://a.gov/new-status": "2026-03-12",
+        "https://b.gov/older-status": "2025-12-22",
+        "https://c.gov/older-announcement": "2025-01-01",
+    }
+    assert _select(
+        tmp_path,
+        docs,
+        keep_top=2,
+        coverage=("announcement", "status"),
+        dates=dates,
+        newest_coverage=["announcement", "status"],
+        max_per_host_per_target=1,
+    ) == ["https://a.gov/announcement", "https://b.gov/older-status"]
+
+
+@pytest.mark.parametrize(
+    ("status_date", "status_grade", "expected"),
+    [
+        ("2025-01-01", 0.75, "https://c.gov/history"),
+        ("2026-01-01", 0.75, "https://c.gov/history"),
+        ("2026-02-01", 0.75, "https://b.gov/status"),
+        ("2025-01-01", 1.0, "https://b.gov/status"),
+    ],
+)
+def test_newest_coverage_rechecks_selected_carrier_after_host_cap(
+    tmp_path, status_date, status_grade, expected
+):
+    docs = [
+        ("https://a.gov/report", ("announcement", "status"), 0.75),
+        ("https://a.gov/new-status", ("status",), 0.75),
+        ("https://b.gov/status", ("status",), status_grade),
+        ("https://c.gov/history", ("history",), 0.75),
+    ]
+    dates = {
+        "https://a.gov/report": "2026-01-01",
+        "https://a.gov/new-status": "2026-03-01",
+        "https://b.gov/status": status_date,
+        "https://c.gov/history": "2025-01-01",
+    }
+    assert set(
+        _select(
+            tmp_path,
+            docs,
+            keep_top=2,
+            coverage=("announcement", "status", "history"),
+            dates=dates,
+            newest_coverage=["announcement", "status"],
+            max_per_host_per_target=1,
+        )
+    ) == {"https://a.gov/report", expected}
+
+
+def test_newest_coverage_reuses_a_carrier_that_wins_multiple_labels(tmp_path):
+    docs = [
+        ("https://a.gov/current", ("status", "delivery"), 0.75),
+        ("https://b.gov/older-delivery", ("delivery",), 0.75),
+        ("https://z.gov/empty", (), 1.0),
+    ]
+    dates = {
+        "https://a.gov/current": "2026-03-12",
+        "https://b.gov/older-delivery": "2025-12-22",
+    }
+    assert set(
+        _select(
+            tmp_path,
+            docs,
+            keep_top=2,
+            coverage=("status", "delivery"),
+            dates=dates,
+            newest_coverage=["status", "delivery"],
+        )
+    ) == {"https://a.gov/current", "https://z.gov/empty"}
+
+
+def test_newest_coverage_preserves_unlisted_coverage_and_url_tiebreak(tmp_path):
+    docs = [
+        ("https://z.gov/status", ("status",), 0.75),
+        ("https://a.gov/status", ("status",), 0.75),
+        ("https://b.gov/announcement", ("announcement",), 0.75),
+        ("https://c.gov/construction", ("construction",), 0.75),
+    ]
+    dates = {
+        "https://z.gov/status": "2026-03-12",
+        "https://a.gov/status": "2026-03-12",
+        "https://b.gov/announcement": "2025-01-01",
+        "https://c.gov/construction": "2025-01-01",
+    }
+    assert _select(
+        tmp_path,
+        docs,
+        keep_top=3,
+        coverage=("status", "announcement", "construction"),
+        dates=dates,
+        newest_coverage=["status"],
+    ) == [
+        "https://a.gov/status",
+        "https://b.gov/announcement",
+        "https://c.gov/construction",
+    ]
+
+
+def test_newest_coverage_breaks_date_ties_by_uncovered_labels_before_url(tmp_path):
+    docs = [
+        ("https://a.gov/fees", ("fees",), 1.0),
+        ("https://z.gov/permit", ("fees", "exemptions"), 1.0),
+        ("https://b.gov/rules", ("process", "appeals"), 1.0),
+    ]
+    assert _select(
+        tmp_path,
+        docs,
+        keep_top=2,
+        coverage=("fees", "exemptions", "process", "appeals"),
+        newest_coverage=["fees"],
+        dates={url: "2026-01-01" for url, _, _ in docs},
+    ) == ["https://z.gov/permit", "https://b.gov/rules"]
+
+
+@pytest.mark.parametrize(
+    ("older_labels", "older_grade", "expected"),
+    [
+        (("fees",), 0.75, {"new"}),
+        (("fees", "rules"), 0.75, {"old", "new"}),
+        (("fees",), 1.0, {"old"}),
+    ],
+)
+def test_newest_coverage_survives_comparative_dedup(tmp_path, older_labels, older_grade, expected):
+    records = [_record(tmp_path, name, "T") for name in ("old", "new")]
+    Path(records[1]["path"]).write_text("new edition bytes", encoding="utf-8")
+    records[0]["url"] = "https://a.gov/old"
+    records[1]["url"] = "https://z.gov/new"
+    reviewer = DocumentReviewer(
+        document_description="records",
+        keep_top=2,
+        coverage={"fees": "fees", "rules": "rules"},
+        newest_coverage=["fees"],
+    )
+    grades = {"old": _equal_grade(older_grade), "new": _equal_grade(0.75)}
+    _stub_grades(reviewer, grades)
+    for name, labels, date in (
+        ("old", older_labels, "2024-01-01"),
+        ("new", ("fees",), "2026-01-01"),
+    ):
+        grades[name]["evidence"] = _evidenced("dummy", coverage=labels, date=date)[
+            "review_evidence"
+        ]
+    reviewer.review(records, [])
+    assert {r["relative_path"] for r in records if r["review_selected"]} == expected
+
+
+def _review_grounded_sources(tmp_path, sources, *, byte_families=None, **options):
+    """Run both dedup passes and real grounding; replace only provider replies."""
+    quotes = {label: f"The source supports {label}." for label in options["coverage"]}
+    text = "\n".join(
+        [
+            "This document concerns Facility Delta.",
+            "Facility Delta site.",
+            "Direct project information.",
+            *quotes.values(),
+            *(source["quote"] for source in sources),
+            *(source["date"] for source in sources if source.get("date")),
+        ]
+    )
+    records, replies = {}, {}
+    for source in sources:
+        name = source["name"]
+        record = _record(tmp_path, f"{name}.txt", "T")
+        record["url"] = source["url"]
+        marker = (byte_families or {}).get(name, name)
+        Path(record["path"]).write_text(f"{marker}\n{text}", encoding="utf-8")
+        records[name] = record
+        evidence = {
+            **_evidence(source["quote"]),
+            "identity_quote": "This document concerns Facility Delta.",
+            "scope": {"value": "Facility Delta", "quote": "Facility Delta site."},
+            "claim_kind": {"value": "project fact", "quote": "Direct project information."},
+            "source_date": (
+                {"value": source["date"], "precision": "day", "quote": source["date"]}
+                if source.get("date")
+                else None
+            ),
+            "coverage": {label: {"quote": quotes[label]} for label in source["labels"]},
+        }
+        replies[source["url"]] = {
+            "grade": source.get("grade", 3),
+            "doc_kind": "project report",
+            "reason": "Grounded source evidence",
+            "evidence": evidence,
+        }
+
+    class Client(MeteredReviewClient):
+        def respond(self, *, user_prompt, **kwargs):
+            url = user_prompt.split("SOURCE_URL: ", 1)[1].split(" ", 1)[0]
+            return {"data": replies[url], "cost": 0.0, "input_tokens": 0, "output_tokens": 0}
+
+    reviewer = DocumentReviewer(document_description="Direct project information", **options)
+    reviewer._client = Client()
+    _, notes = reviewer.review(list(records.values()), [])
+    assert reviewer.get_costs()["llm_calls"] == len(sources)
+    assert not any(record.get("review_failed") for record in records.values())
+    return records, notes
+
+
+@pytest.mark.parametrize("identical_history", [False, True])
+@pytest.mark.parametrize("reverse", [False, True])
+def test_newest_coverage_keeps_host_eligible_complement_after_dedup(
+    tmp_path, identical_history, reverse
+):
+    sources = [
+        {
+            "name": "current",
+            "url": "https://a.gov/current",
+            "labels": ["status"],
+            "date": "2026-03-01",
+            "quote": "The facility is currently under construction.",
+        },
+        {
+            "name": "z-report",
+            "url": "https://a.gov/report",
+            "labels": ["status", "history"],
+            "date": "2025-01-01",
+            "quote": "Planning approval preceded construction.",
+        },
+        {
+            "name": "b-history",
+            "url": "https://b.gov/history",
+            "labels": ["history"],
+            "date": "2025-01-01",
+            "quote": "Planning approval preceded construction.",
+        },
+    ]
+    records, notes = _review_grounded_sources(
+        tmp_path,
+        sources[::-1] if reverse else sources,
+        byte_families={"z-report": "history", "b-history": "history"}
+        if identical_history
+        else None,
+        coverage={"status": "Current status", "history": "Historical milestones"},
+        newest_coverage=["status"],
+        keep_top=2,
+        max_per_host_per_target=1,
+    )
+    assert {name for name, record in records.items() if record["review_selected"]} == {
+        "current",
+        "b-history",
+    }
+    assert not any("missing coverage" in note for note in notes)
+
+
+@pytest.mark.parametrize("deduplicate", [False, True])
+def test_newest_coverage_cross_host_copies_do_not_fill_extra_slots(tmp_path, deduplicate):
+    sources = [
+        {
+            "name": name,
+            "url": f"https://{name}.gov/status",
+            "labels": ["status"],
+            "date": "2026-03-01",
+            "quote": quote,
+        }
+        for name, quote in (
+            ("a", "The facility is currently under construction."),
+            ("b", "The facility is currently under construction."),
+            ("c", "The facility's first building has completed its foundation work."),
+        )
+    ]
+    records, _ = _review_grounded_sources(
+        tmp_path,
+        sources,
+        coverage={"status": "Current status"},
+        newest_coverage=["status"],
+        keep_top=2,
+        max_per_host_per_target=1,
+        deduplicate_redundant=deduplicate,
+    )
+    assert {name for name, record in records.items() if record["review_selected"]} == (
+        {"a", "c"} if deduplicate else {"a", "b"}
+    )
+    assert bool(records["b"].get("review_redundant")) is deduplicate
+
+
+@pytest.mark.parametrize("max_per_host", [0, 1])
+@pytest.mark.parametrize(
+    ("older_grade", "older_date", "expected"),
+    [(3, "2025-01-01", "a-new"), (4, "2025-01-01", "z-old"), (4, None, "a-new")],
+)
+def test_newest_coverage_preserves_byte_duplicate_freshness(
+    tmp_path, older_grade, older_date, expected, max_per_host
+):
+    sources = [
+        {
+            "name": "a-new",
+            "url": "https://a.gov/status",
+            "labels": ["status"],
+            "date": "2026-03-01",
+            "quote": "The facility is currently under construction.",
+        },
+        {
+            "name": "z-old",
+            "url": "https://b.gov/status",
+            "labels": ["status"],
+            "date": older_date,
+            "grade": older_grade,
+            "quote": "The facility is currently under construction.",
+        },
+    ]
+    records, _ = _review_grounded_sources(
+        tmp_path,
+        sources,
+        byte_families={"a-new": "same", "z-old": "same"},
+        coverage={"status": "Current status"},
+        newest_coverage=["status"],
+        keep_top=1,
+        max_per_host_per_target=max_per_host,
+    )
+    assert {name for name, record in records.items() if record["review_selected"]} == {expected}
+    assert sum(bool(record.get("review_redundant")) for record in records.values()) == 1
+
+
+@pytest.mark.parametrize("labels", [["status", "fees"], ["fees", "status"]])
+def test_newest_coverage_byte_family_respects_label_order_without_duplicate_slots(tmp_path, labels):
+    sources = [
+        {
+            "name": name,
+            "url": f"https://{name}.gov/report",
+            "labels": [label],
+            "date": "2026-03-01",
+            "quote": "The facility has published project information.",
+        }
+        for name, label in (("a-status", "status"), ("z-fees", "fees"))
+    ]
+    records, _ = _review_grounded_sources(
+        tmp_path,
+        sources,
+        byte_families={"a-status": "same", "z-fees": "same"},
+        coverage={"status": "Current status", "fees": "Current fees"},
+        newest_coverage=labels,
+        keep_top=2,
+    )
+    selected = [record for record in records.values() if record["review_selected"]]
+    assert len(selected) == 1
+    assert list(selected[0]["review_evidence"]["coverage"]) == [labels[0]]
+    assert sum(bool(record.get("review_redundant")) for record in records.values()) == 1
+
+
+@pytest.mark.parametrize("newest", [False, True])
+def test_byte_and_evidence_replacement_cycle_still_selects_a_primary(tmp_path, newest):
+    sources = [
+        {
+            "name": "z-one",
+            "url": "https://a.gov/report",
+            "labels": ["status"],
+            "date": None,
+            "quote": "The facility has published current information.",
+        },
+        {
+            "name": "c-one",
+            "url": "https://b.gov/report",
+            "labels": ["status"],
+            "date": None,
+            "quote": "The facility has published current information.",
+        },
+        {
+            "name": "a-one",
+            "url": "https://c.gov/report",
+            "labels": ["status"],
+            "date": None,
+            "quote": "The facility has published current information.",
+        },
+    ]
+    records, _ = _review_grounded_sources(
+        tmp_path,
+        sources,
+        byte_families={"z-one": "same", "a-one": "same"},
+        coverage={"status": "Current status"},
+        newest_coverage=["status"] if newest else None,
+        keep_top=2,
+    )
+    assert any(record["review_selected"] for record in records.values())
+    assert not any(
+        record["review_selected"] and record.get("review_redundant") for record in records.values()
+    )
+    assert sum(records[name]["review_selected"] for name in ("z-one", "a-one")) <= 1
+
+
+@pytest.mark.parametrize("newest", [False, True])
+def test_byte_duplicate_default_keeper_keeps_grade_then_path_order(tmp_path, newest):
+    sources = [
+        {
+            "name": name,
+            "url": f"https://{host}.gov/report",
+            "labels": ["status"],
+            "date": None,
+            "quote": "The facility has published project information.",
+        }
+        for name, host in (("a", "a"), ("z", "b"))
+    ]
+    records, _ = _review_grounded_sources(
+        tmp_path,
+        sources,
+        byte_families={"a": "same", "z": "same"},
+        coverage={"status": "Current status"},
+        newest_coverage=["status"] if newest else None,
+        keep_top=2,
+    )
+    assert records["z"]["review_selected"]
+    assert records["a"]["review_redundant"] and not records["a"]["review_selected"]
+
+
+@pytest.mark.parametrize("max_per_host", [0, 1])
+def test_consumed_byte_sibling_releases_distinct_evidence_fallback(tmp_path, max_per_host):
+    sources = [
+        {
+            "name": "a-status",
+            "url": "https://a.gov/status",
+            "labels": ["status"],
+            "date": "2026-03-01",
+            "quote": "The facility has current operating information.",
+        },
+        {
+            "name": "z-fees",
+            "url": "https://b.gov/fees",
+            "labels": ["fees"],
+            "date": "2026-03-01",
+            "quote": "The facility has published its current fees.",
+        },
+        {
+            "name": "c-fallback",
+            "url": "https://c.gov/fees",
+            "labels": ["fees"],
+            "date": "2025-01-01",
+            "quote": "The facility has published its current fees.",
+        },
+    ]
+    records, notes = _review_grounded_sources(
+        tmp_path,
+        sources,
+        byte_families={"a-status": "same", "z-fees": "same"},
+        coverage={"status": "Current status", "fees": "Current fees"},
+        newest_coverage=["status", "fees"],
+        keep_top=2,
+        max_per_host_per_target=max_per_host,
+    )
+    assert {name for name, record in records.items() if record["review_selected"]} == {
+        "a-status",
+        "c-fallback",
+    }
+    assert not any("missing coverage" in note for note in notes)
+    assert not records["c-fallback"].get("review_redundant")
+
+
+@pytest.mark.parametrize("newest", [False, True])
+def test_later_broader_selection_never_marks_an_earlier_selected_source_redundant(tmp_path, newest):
+    sources = [
+        {
+            "name": "a-current",
+            "url": "https://a.gov/report",
+            "labels": ["status"],
+            "date": "2026-03-01",
+            "quote": "The facility has published current information.",
+        },
+        {
+            "name": "b-broad",
+            "url": "https://b.gov/report",
+            "labels": ["status", "history"],
+            "date": "2025-01-01",
+            "quote": "The facility has published current information.",
+        },
+    ]
+    records, _ = _review_grounded_sources(
+        tmp_path,
+        sources,
+        coverage={"status": "Current status", "history": "History"},
+        newest_coverage=["status"] if newest else None,
+        keep_top=2,
+    )
+    assert not any(
+        record["review_selected"] and record.get("review_redundant") for record in records.values()
+    )
+
+
+@pytest.mark.parametrize("mode", ["default", "host", "edition"])
+def test_byte_representative_cannot_hide_a_better_evidence_replacement(tmp_path, mode):
+    edition = mode == "edition"
+    quote = "Planning approval preceded construction."
+    sources = [
+        {
+            "name": "a-narrow",
+            "url": "https://a.gov/narrow",
+            "labels": [] if edition else ["status"],
+            "date": "2025-01-01" if edition else None,
+            "quote": quote,
+        },
+        {
+            "name": "b-broad",
+            "url": "https://b.gov/broad",
+            "labels": [] if edition else ["status", "history"],
+            "date": "2026-01-01" if edition else None,
+            "quote": quote,
+        },
+        {
+            "name": "z-copy",
+            "url": "https://a.gov/copy",
+            "labels": [],
+            "date": "2024-01-01" if edition else None,
+            "quote": "Direct source information is available." if mode != "default" else quote,
+        },
+    ]
+    records, _ = _review_grounded_sources(
+        tmp_path,
+        sources,
+        byte_families={"b-broad": "same", "z-copy": "same"},
+        coverage={} if edition else {"status": "Current status", "history": "History"},
+        prefer_newest=edition,
+        keep_top=2,
+        max_per_host_per_target=0 if mode == "default" else 1,
+    )
+    assert records["b-broad"]["review_selected"]
+    assert not records["a-narrow"]["review_selected"]
+    assert not any(
+        record["review_selected"] and record.get("review_redundant") for record in records.values()
+    )
+    assert sum(records[name]["review_selected"] for name in ("b-broad", "z-copy")) == 1
+
+
+def test_selection_hashes_each_primary_once_not_per_slot(tmp_path, monkeypatch):
+    original = DocumentReviewer._record_content_hash
+    seen = []
+
+    def content_hash(record):
+        seen.append(record["path"])
+        return original(record)
+
+    monkeypatch.setattr(DocumentReviewer, "_record_content_hash", staticmethod(content_hash))
+    sources = [
+        {
+            "name": str(i),
+            "url": f"https://host{i}.gov/status",
+            "labels": ["status"],
+            "date": "2026-03-01",
+            "quote": f"Distinct source evidence number {i}.",
+        }
+        for i in range(4)
+    ]
+    records, _ = _review_grounded_sources(
+        tmp_path,
+        sources,
+        coverage={"status": "Current status"},
+        newest_coverage=["status"],
+        keep_top=4,
+    )
+    assert all(record["review_selected"] for record in records.values())
+    assert len(seen) == len(set(seen)) == len(sources)
+
+
+def test_newest_coverage_does_not_change_review_prompt_or_cache_key():
+    default = DocumentReviewer(
+        document_description="records", coverage={"status": "current status"}
+    )
+    newest = DocumentReviewer(
+        document_description="records",
+        coverage={"status": "current status"},
+        newest_coverage=["status"],
+    )
+    assert newest._review_prompt is default._review_prompt
+    assert newest._cache_key("text") == default._cache_key("text")
 
 
 def test_selection_without_coverage_keeps_grade_then_url_order(tmp_path):
@@ -1352,7 +2033,7 @@ def test_shared_record_under_a_target_template_is_held_and_the_batch_still_grade
     )
     _stub_grades(reviewer, {n: _primary() for n in ("shared.pdf", "bound.pdf")})
     graded, grade = [], reviewer._grade
-    reviewer._grade = lambda p, **kw: graded.append(Path(p).name) or grade(p, **kw)
+    reviewer._grade = lambda text, **kw: graded.append(text.split(" ", 1)[0]) or grade(text, **kw)
     reviewer.review([shared, bound], [])
     assert graded == ["bound.pdf"]
     assert bound["review_selected"] and not bound.get("review_failed")
@@ -1703,7 +2384,7 @@ def test_a_failed_repair_is_a_terminal_visible_unverifiable_outcome(tmp_path, mo
     assert any("0 repaired, 1 unverifiable" in note for note in notes)
     (entry,) = (tmp_path / "cache").glob("*.json")
     assert entry.stem == reviewer._cache_key(
-        str(tmp_path / "permit.txt"), "", record["review_target_context"]
+        reviewer._document_text(str(tmp_path / "permit.txt")), "", record["review_target_context"]
     )
     assert "llm" not in json.loads(entry.read_text())
 

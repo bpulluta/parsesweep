@@ -770,7 +770,7 @@ def test_names_resolve_against_the_index_current_at_publication(monkeypatch, tmp
 
 def test_unreadable_search_hit_is_a_skip_not_a_run_error(monkeypatch, tmp_path):
     """Too little text completes the target without a partial_failure."""
-    from psweep.discovery.document_reviewer import DocumentReviewer, UnreadableDocumentError
+    from psweep.discovery.document_reviewer import DocumentReviewer
 
     search = _fake_search(
         monkeypatch,
@@ -782,10 +782,12 @@ def test_unreadable_search_hit_is_a_skip_not_a_run_error(monkeypatch, tmp_path):
         },
     )
     _fetch_by_url(monkeypatch)
+    monkeypatch.setattr(
+        "psweep.extraction.document_utils.extract_text_from_document",
+        lambda path: "" if path.read_text().endswith("shell.pdf") else "fixture source " * 100,
+    )
 
-    def grade(_self, path, **_kwargs):
-        if path.endswith("shell.pdf"):
-            raise UnreadableDocumentError("insufficient extracted text for document review")
+    def grade(_self, _text, **_kwargs):
         return {
             "is_primary": True,
             "relevance": 0.9,
@@ -920,9 +922,13 @@ def test_rejected_download_of_incomplete_target_is_not_fetched_again(
     urls = [f"https://a.gov/{name}.pdf" for name in "abc"]
     _fake_search(monkeypatch, {"organic_results": [{"link": u} for u in urls]})
     _, fetched = _listing(monkeypatch, [], transient={urls[2]: 1})
+    monkeypatch.setattr(
+        "psweep.extraction.document_utils.extract_text_from_document",
+        lambda path: f"{path.read_text()} " + "fixture source " * 100,
+    )
 
-    def grade(_self, path, **_kwargs):
-        primary = not path.endswith("a.pdf")
+    def grade(_self, _text, *, source_url="", **_kwargs):
+        primary = not source_url.endswith("a.pdf")
         return {
             "is_primary": primary,
             "relevance": 0.9 if primary else 0.1,

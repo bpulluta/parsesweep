@@ -19,6 +19,7 @@ from psweep.discovery.document_reviewer import DocumentReviewer
 from psweep.utils.retry import is_retryable
 from psweep.extraction import document_utils, llm_factory
 
+_EXTRACT_TEXT = document_utils.extract_text_from_document
 
 _EVIDENCE = {
     "identity_quote": "fixture document",
@@ -49,7 +50,7 @@ def _fake_external_inputs(monkeypatch):
     monkeypatch.setattr(
         document_utils,
         "extract_text_from_document",
-        lambda _path: "fixture document " * 100,
+        lambda path: f"{path.read_text()} " + "fixture document " * 100,
     )
 
 
@@ -111,7 +112,7 @@ def test_direct_constructor_rejects_invalid_sample_budget(max_chars):
 
 
 def test_grade_cache_is_content_addressed_across_paths(tmp_path):
-    """Identical bytes in another run directory reuse the stored grade."""
+    """Identical text in another run directory reuses the stored grade."""
     cache = tmp_path / ".review_cache"
     for run in ("run1", "run2"):
         (tmp_path / run).mkdir()
@@ -143,7 +144,7 @@ def test_grade_cache_write_failure_is_not_a_review_failure(tmp_path, monkeypatch
 
 
 def test_changed_content_with_identical_stat_invalidates_grade(tmp_path):
-    """Size and timestamp equality cannot disguise changed document bytes."""
+    """Size and timestamp equality cannot disguise changed document text."""
     record = _record(tmp_path)
     reviewer = _stub_reviewer(cache_dir=tmp_path / ".review_cache")
     reviewer.review([record], [])
@@ -160,8 +161,44 @@ def test_changed_content_with_identical_stat_invalidates_grade(tmp_path):
 
     reviewer._grade = _grade
     reviewer.review([record], [])
-    assert seen == [str(path)]
+    assert seen == [document_utils.extract_text_from_document(path)]
     assert record["review_cached"] is False
+
+
+def test_markup_only_change_reuses_grade_and_text_change_regrades(tmp_path, monkeypatch):
+    """A re-download whose markup changed but whose text did not reuses its grade."""
+    monkeypatch.setattr(document_utils, "extract_text_from_document", _EXTRACT_TEXT)
+    body = "<p>" + "fixture document reports the facility status. " * 20 + "</p>"
+
+    def _page(name, token, text=body):
+        path = tmp_path / name
+        path.write_text(
+            f'<html><head><meta name="csrf" content="{token}"><script>var n="{token}";</script>'
+            f"</head><body>{text}</body></html>",
+            encoding="utf-8",
+        )
+        return {"status": "downloaded", "path": str(path)}
+
+    first, markup, changed = (
+        _page("first.html", "a1"),
+        _page("markup.html", "b2"),
+        _page("changed.html", "a1", body.replace("status", "closure")),
+    )
+    assert Path(first["path"]).read_bytes() != Path(markup["path"]).read_bytes()
+    cache = tmp_path / ".review_cache"
+    _stub_reviewer(cache_dir=cache).review([first], [])
+    seen = []
+
+    def _grade(text, **_kwargs):
+        seen.append(text)
+        return dict(_GRADE)
+
+    reviewer = _stub_reviewer(cache_dir=cache)
+    reviewer._grade = _grade
+    reviewer.review([markup, changed], [])
+    assert markup["review_cached"] is True
+    assert changed["review_cached"] is False
+    assert len(seen) == 1 and "closure" in seen[0]
 
 
 def test_selection_changes_reuse_raw_grade(tmp_path):
@@ -193,11 +230,10 @@ def test_sampling_config_invalidates_raw_grade(tmp_path, config):
     assert record["review_cached"] is False
 
 
-def test_resolved_model_identity_is_not_stale(tmp_path, monkeypatch):
+def test_resolved_model_identity_is_not_stale(monkeypatch):
     """A resolver change is reflected even when reusing a reviewer object."""
-    record = _record(tmp_path)
     reviewer = _stub_reviewer()
-    first = reviewer._cache_key(record["path"])
+    first = reviewer._cache_key("text")
     monkeypatch.setattr(
         llm_factory,
         "resolve_llm_kwargs",
@@ -206,7 +242,7 @@ def test_resolved_model_identity_is_not_stale(tmp_path, monkeypatch):
             "provider": "fixture",
         },
     )
-    assert reviewer._cache_key(record["path"]) != first
+    assert reviewer._cache_key("text") != first
 
 
 @pytest.mark.parametrize(
@@ -476,6 +512,18 @@ def test_failed_text_extraction_is_a_terminal_skip(tmp_path, monkeypatch):
     assert any("too little text" in note for note in notes)
 
 
+def test_file_missing_at_review_is_a_terminal_skip(tmp_path, monkeypatch):
+    """A file that cannot be read is unreadable content, not a failed review."""
+    monkeypatch.setattr(document_utils, "extract_text_from_document", _EXTRACT_TEXT)
+    record = _record(tmp_path)
+    Path(record["path"]).unlink()
+    reviewer = DocumentReviewer(document_description="records")
+    reviewer._client = object()
+    reviewer.review([record], [])
+    assert record["status"] == "skipped_unreadable"
+    assert not record.get("review_failed") and not is_retryable(record)
+
+
 def test_review_failure_memo_does_not_retain_document_frames(tmp_path):
     """Retry suppression stores data, never a traceback holding extracted source text."""
     record = _record(tmp_path)
@@ -495,18 +543,18 @@ def test_review_failure_memo_does_not_retain_document_frames(tmp_path):
     assert record["review_failed"]
 
 
-def test_cache_miss_hashes_source_only_once_and_does_not_memoize_unused_grades(
+def test_cache_miss_extracts_source_text_only_once_and_does_not_memoize_unused_grades(
     tmp_path, monkeypatch
 ):
     record = _record(tmp_path)
-    hashed = []
-    digest = DocumentReviewer._file_sha256
+    extracted = []
+    extract = document_utils.extract_text_from_document
 
-    def hash_file(path):
-        hashed.append(path)
-        return digest(path)
+    def extract_text(path):
+        extracted.append(path)
+        return extract(path)
 
-    monkeypatch.setattr(DocumentReviewer, "_file_sha256", staticmethod(hash_file))
+    monkeypatch.setattr(document_utils, "extract_text_from_document", extract_text)
 
     class Client(MeteredReviewClient):
         def respond(self, **kwargs):
@@ -516,7 +564,7 @@ def test_cache_miss_hashes_source_only_once_and_does_not_memoize_unused_grades(
     reviewer._client = Client()
     reviewer.review([record], [])
     assert record["review_selected"]
-    assert hashed == [record["path"]]
+    assert extracted == [Path(record["path"])]
     assert reviewer._grade_memo == {}
 
 

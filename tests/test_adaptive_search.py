@@ -6,6 +6,7 @@ import json
 import time
 from collections import Counter
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 import requests
@@ -425,24 +426,75 @@ def test_changed_rendered_review_scope_invalidates_completed_target(harness):
     assert queries == ["initial Target"]
 
 
+@pytest.mark.parametrize("dry_run", [False, True], ids=["normal", "dry-run"])
 @pytest.mark.parametrize(
     "policy,message",
     [
         ({"document_description": "Evidence for {missing}"}, "Missing required template token"),
-        ({"document_description": "Evidence", "context_fields": ["typo"]}, "context_fields"),
-        (
-            {"document_description": "Evidence", "context_fields": ["label", "label"]},
-            "context_fields",
+        ({"context_fields": ["typo"]}, "context_fields"),
+        ({"context_fields": ["label", "label"]}, "context_fields"),
+        pytest.param(
+            {"newest_coverage": ["status"]}, "newest_coverage", id="newest-without-coverage"
+        ),
+        pytest.param(
+            {"coverage": {}, "newest_coverage": ["status"]},
+            "newest_coverage",
+            id="newest-with-empty-coverage",
+        ),
+        *[
+            pytest.param(
+                {"coverage": {"status": "Current status"}, "newest_coverage": labels},
+                "newest_coverage",
+                id=f"newest-{name}",
+            )
+            for name, labels in [
+                ("missing-label", ["missing"]),
+                ("empty", []),
+                ("duplicates", ["status", "status"]),
+                ("string", "status"),
+                ("mapping", {}),
+                ("nonstring-label", [1]),
+                ("nested-label", [["status"]]),
+            ]
+        ],
+        *[
+            pytest.param(
+                {"prefer_newest": value}, "prefer_newest must be a boolean", id=f"prefer-{name}"
+            )
+            for name, value in [("string", "false"), ("integer", 1), ("null", None)]
+        ],
+        pytest.param(
+            {"prefer_newest": True, "coverage": {"status": "Current status"}},
+            "prefer_newest cannot be combined with coverage",
+            id="prefer-with-coverage",
+        ),
+        pytest.param(
+            {
+                "prefer_newest": True,
+                "coverage": {"status": "Current status"},
+                "newest_coverage": ["status"],
+            },
+            "prefer_newest cannot be combined with coverage",
+            id="prefer-with-newest-coverage",
         ),
     ],
 )
-def test_direct_engine_bad_review_template_fails_before_calls_or_publication(
-    harness, tmp_path, policy, message
+def test_direct_engine_bad_review_policy_fails_before_calls_or_publication(
+    harness, monkeypatch, tmp_path, policy, message, dry_run
 ):
     _responses, queries, fetched, grades, _decisions, _failures = harness
-    req = request(document_review=policy)
+    engine = DiscoveryEngine()
+    guards = {
+        method: Mock(side_effect=AssertionError(f"{method} reached before policy validation"))
+        for method in ("review_routes", "_resolve_output_paths", "_publish_completion")
+    }
+    for method, guard in guards.items():
+        monkeypatch.setattr(engine, method, guard)
+    req = request(document_review={"document_description": "Evidence", **policy}, dry_run=dry_run)
     with pytest.raises(ValueError, match=message):
-        DiscoveryEngine().run(req)
+        engine.run(req)
+    for guard in guards.values():
+        guard.assert_not_called()
     assert not queries and not fetched and not grades
     assert not (tmp_path / "outputs").exists()
 

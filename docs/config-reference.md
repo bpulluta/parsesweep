@@ -333,6 +333,7 @@ Optional, paid LLM curation; it runs only when `document_description` is set.
 | `escalate_model` | absent/off | One stronger semantic grading decision for grade-2 ambiguity or failed/malformed initial grading, subject to actual-attempt budgets. |
 | `keep_top` | `1` | Primary documents kept per target. |
 | `prefer_newest` | `false` | For domains where only the latest edition is valid (e.g. tariffs). Grading also asks for the effective date, and among qualified primaries (grade 3-4) a document whose quoted date provably precedes another's is never chosen (a year or month spans the whole period). Undated documents are kept and ranked by grade, then provenance; a run note lists them. Each extra `keep_top` slot takes the next-newest edition, and comparative deduplication keeps the newest of proven-redundant copies. Requires `document_description`; rejected with `coverage`. Enabling it changes the grading prompt, so that domain's documents are graded again once. |
+| `newest_coverage` | absent/off | For complementary sources, list the `coverage` labels that need fresh reporting (e.g. current fees alongside historical approvals). In list order, prefer the newest dated primary in the best grade tier among dated sources for each label, subject to `keep_top` and host limits. Mutually exclusive with `prefer_newest`. Selection only: cached grades remain valid; changed selections may require extraction. |
 | `coverage` | absent/off | Domain-defined label → evidence-description map. Descriptions support target templates. Verified labels guide complementary source selection and trigger fallback for missing coverage. Labels use letters/digits/`_`/`-`, starting with a letter. |
 | `max_chars` | `12000` | Text sent per document. |
 | `keywords` | classifier keywords | Terms used to pick the excerpt sent for review. |
@@ -351,8 +352,31 @@ covered verified labels take priority, then grade, then supported publication
 dates (only for matching scope/claim-kind and compatible date precision), then
 labels carried by fewer already-selected documents (each label adds 1/(1 +
 documents already selected with it)), then provenance.
-Grades are cached by content and grading inputs in
-`discovered/.review_cache/` and reused across runs. Recordings are graded on
+`newest_coverage` reserves slots before normal coverage selection. It compares
+quoted source dates by period start, then period end, not the dates of individual
+facts. Equal grades and date bounds use normal coverage ordering before URL.
+A source can satisfy several freshness labels at once. Comparative deduplication
+keeps a better dated carrier even when an older source covers additional labels.
+With `newest_coverage`, alternate-host carriers remain available until selection
+applies host limits; an unselected copy cannot discard the only eligible source
+for another label. Once a source is selected, equivalent evidence copies cannot
+consume additional slots. Byte-identical copies also remain available for
+freshness ranking, so grade, quoted date and label order choose their selected
+representative, not filename order; at most one copy is selected. Ordinary
+coverage/edition selection also uses its existing ranking policy when byte
+carriers have differing evidence; equal-grade, identical-evidence ties retain
+the path keeper. Without coverage or edition preference, byte keepers remain
+ranked by grade then path.
+Undated sources can still fill ordinary slots. Use `prefer_newest` instead when
+one edition replaces another, not when older sources have facts worth retaining.
+Invalid review policies are rejected before model routing, output setup or
+acquisition for direct engine calls as well as CLI runs, including dry runs.
+These selection/preflight rules do not change grading inputs or invalidate
+review caches; newly selected sources may require extraction.
+Grades are cached by extracted text and grading inputs in
+`discovered/.review_cache/` and reused across runs, so a re-download whose
+markup changed (session tokens, scripts) but whose extracted text did not
+reuses its grade. Recordings are graded on
 their transcript: a run's copy inherits the curated copy's transcript (matched
 by SHA-256) before review. A recording not yet transcribed (first run) is kept
 without review and transcribed at extraction.
@@ -372,7 +396,7 @@ one extra call). If it also fails (with `escalate_model`: if both routes fail),
 the document is `review_unverifiable`: held and not curated, a terminal outcome
 whose reason shows in `review.csv` `llm_reason`. It is stored as a negative
 entry in `discovered/.review_cache/` under the grade's own key, so the same
-bytes and grading inputs are never billed again and the partition completes
+text and grading inputs are never billed again and the partition completes
 (worst case 2 calls per unique document per grading-input version). Changing a
 grading input (model, description, prompt, keywords, `max_chars`) changes the
 key and retries it, and an entry stored under earlier quote-matching rules is

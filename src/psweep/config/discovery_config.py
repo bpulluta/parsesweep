@@ -249,6 +249,7 @@ DISCOVERY_SCHEMA: dict[str, Any] = {
                 "keywords": _Key(_strings),
                 "deduplicate_redundant": _Key(_bool),
                 "prefer_newest": _Key(_bool),
+                "newest_coverage": _Key(_strings),
             }
         ),
         "document_review",
@@ -291,7 +292,7 @@ def _check_adaptive_review(fields: dict[str, tuple[Any, str]]) -> None:
         )
     context = review.get("context_fields") or []
     coverage = review.get("coverage") or {}
-    for key in ("coverage", "prefer_newest"):
+    for key in ("coverage", "prefer_newest", "newest_coverage"):
         if review.get(key) and not review.get("document_description"):
             raise RuntimeConfigError(f"document_review.{key} requires document_description")
     try:
@@ -299,6 +300,7 @@ def _check_adaptive_review(fields: dict[str, tuple[Any, str]]) -> None:
             context,
             coverage,
             prefer_newest=review.get("prefer_newest", DEFAULT_REVIEW_PREFER_NEWEST),
+            newest_coverage=review.get("newest_coverage"),
         )
     except ValueError as exc:
         raise RuntimeConfigError(str(exc)) from exc
