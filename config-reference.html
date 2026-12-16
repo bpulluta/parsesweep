@@ -698,6 +698,11 @@ filters, ranking and deduplication cannot see before download; some resolve only
 to a Google verification page. Discovery Notes count result links on the search
 engine’s own host. <code class="docutils literal notranslate"><span class="pre">site:</span></code>/<code class="docutils literal notranslate"><span class="pre">filetype:</span></code> are hints, not guarantees. Tracking
 parameters (<code class="docutils literal notranslate"><span class="pre">utm_*</span></code>, <code class="docutils literal notranslate"><span class="pre">gclid</span></code>, <code class="docutils literal notranslate"><span class="pre">srsltid</span></code>, …) are dropped from candidate URLs.</p>
+<p>A configured <code class="docutils literal notranslate"><span class="pre">SERPAPI_API_KEY</span></code> does not verify connectivity or authentication.
+A DNS error happens before SerpApi receives the request; an HTTP 401 means it
+returned an unauthorized response. For a 401, check the active SerpApi key in
+<code class="docutils literal notranslate"><span class="pre">.env</span></code> and the launching shell: an exported value overrides <code class="docutils literal notranslate"><span class="pre">.env</span></code>. Neither
+failure is evidence that <code class="docutils literal notranslate"><span class="pre">runtime.max_search_calls</span></code> was exhausted.</p>
 </section>
 <section id="crawl">
 <h3><code class="docutils literal notranslate"><span class="pre">crawl</span></code><a class="headerlink" href="#crawl" title="Link to this heading">¶</a></h3>
@@ -2181,10 +2186,12 @@ SerpApi queries (before the cache) with its ceiling, the review, extraction,
 page-targeting and reconciliation models, and any model without a catalog price
 (<code class="docutils literal notranslate"><span class="pre">Price</span> <span class="pre">unknown</span></code>: its spend is not metered in dollars, and its calls count as
 unknown cost even when LiteLLM reports $0). <code class="docutils literal notranslate"><span class="pre">--yes</span></code> and <code class="docutils literal notranslate"><span class="pre">-q</span></code> skip
-the prompt. After a partial discovery, <code class="docutils literal notranslate"><span class="pre">run</span></code> warns before extraction starts
-(extraction uses the current curated set, which keeps earlier documents for
-incomplete targets) and then continues; re-run <code class="docutils literal notranslate"><span class="pre">psweep</span> <span class="pre">discover</span></code> first to
-retry the incomplete targets without paying for extraction.</p>
+the prompt. Discovery reports failed or unfinished searches separately from
+successful searches that yield no candidates. After partial discovery, <code class="docutils literal notranslate"><span class="pre">run</span></code>
+points to the run manifest for failures and continues with the current curated
+set, which may include earlier documents and may be incomplete. To retry
+search without paying for extraction, stop the pipeline and re-run
+<code class="docutils literal notranslate"><span class="pre">psweep</span> <span class="pre">discover</span></code> first.</p>
 <section id="run-accounting">
 <h3>Run accounting<a class="headerlink" href="#run-accounting" title="Link to this heading">¶</a></h3>
 <p><code class="docutils literal notranslate"><span class="pre">psweep</span> <span class="pre">accounting</span> <span class="pre">&lt;domain&gt;</span></code> prints JSON from retained local evidence in

@@ -375,6 +375,17 @@
 and this project adheres to <a class="reference external" href="https://semver.org/spec/v2.0.0.html">Semantic Versioning</a>.</p>
 <section id="unreleased">
 <h2><a class="reference external" href="https://github.com/bpulluta/parsesweep/compare/v2.0.1...HEAD">Unreleased</a><a class="headerlink" href="#unreleased" title="Link to this heading">¶</a></h2>
+<section id="fixed-discovery-reporting">
+<h3>Fixed (discovery reporting)<a class="headerlink" href="#fixed-discovery-reporting" title="Link to this heading">¶</a></h3>
+<ul class="simple">
+<li><p>SerpApi progress distinguishes failed or unfinished searches from successful
+searches with no candidates and no longer implies that a configured API key
+proves connectivity. SerpApi HTTP 401 errors identify the active credential
+setting to check without logging the key. The pre-extraction warning points
+to the discovery manifest instead of counting saved checkpoint entries.
+Search attempts, checkpoint reuse, cache keys, and regrading are unchanged.</p></li>
+</ul>
+</section>
 <section id="changed-retained-run-accounting">
 <h3>Changed (retained run accounting)<a class="headerlink" href="#changed-retained-run-accounting" title="Link to this heading">¶</a></h3>
 <ul class="simple">
@@ -1919,6 +1930,7 @@ CLI, YAML config, and JSON-schema-driven extraction.</p>
             <ul>
 <li><a class="reference internal" href="#">Changelog</a><ul>
 <li><a class="reference internal" href="#unreleased">Unreleased</a><ul>
+<li><a class="reference internal" href="#fixed-discovery-reporting">Fixed (discovery reporting)</a></li>
 <li><a class="reference internal" href="#changed-retained-run-accounting">Changed (retained run accounting)</a></li>
 <li><a class="reference internal" href="#fixed-llm-pricing-evidence">Fixed (LLM pricing evidence)</a></li>
 <li><a class="reference internal" href="#fixed-search-budgets-and-offline-workload-plans">Fixed (search budgets and offline workload plans)</a></li>

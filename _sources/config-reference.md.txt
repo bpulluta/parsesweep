@@ -179,6 +179,12 @@ to a Google verification page. Discovery Notes count result links on the search
 engine's own host. `site:`/`filetype:` are hints, not guarantees. Tracking
 parameters (`utm_*`, `gclid`, `srsltid`, …) are dropped from candidate URLs.
 
+A configured `SERPAPI_API_KEY` does not verify connectivity or authentication.
+A DNS error happens before SerpApi receives the request; an HTTP 401 means it
+returned an unauthorized response. For a 401, check the active SerpApi key in
+`.env` and the launching shell: an exported value overrides `.env`. Neither
+failure is evidence that `runtime.max_search_calls` was exhausted.
+
 ### `crawl`
 
 | Key | Default | Meaning |
@@ -1282,10 +1288,12 @@ SerpApi queries (before the cache) with its ceiling, the review, extraction,
 page-targeting and reconciliation models, and any model without a catalog price
 (`Price unknown`: its spend is not metered in dollars, and its calls count as
 unknown cost even when LiteLLM reports $0). `--yes` and `-q` skip
-the prompt. After a partial discovery, `run` warns before extraction starts
-(extraction uses the current curated set, which keeps earlier documents for
-incomplete targets) and then continues; re-run `psweep discover` first to
-retry the incomplete targets without paying for extraction.
+the prompt. Discovery reports failed or unfinished searches separately from
+successful searches that yield no candidates. After partial discovery, `run`
+points to the run manifest for failures and continues with the current curated
+set, which may include earlier documents and may be incomplete. To retry
+search without paying for extraction, stop the pipeline and re-run
+`psweep discover` first.
 
 ### Run accounting
 
