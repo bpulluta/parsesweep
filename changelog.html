@@ -375,6 +375,66 @@
 and this project adheres to <a class="reference external" href="https://semver.org/spec/v2.0.0.html">Semantic Versioning</a>.</p>
 <section id="unreleased">
 <h2><a class="reference external" href="https://github.com/bpulluta/parsesweep/compare/v2.0.1...HEAD">Unreleased</a><a class="headerlink" href="#unreleased" title="Link to this heading">¶</a></h2>
+<section id="fixed-freshness-selection-under-deduplication-and-host-limits">
+<h3>Fixed (freshness selection under deduplication and host limits)<a class="headerlink" href="#fixed-freshness-selection-under-deduplication-and-host-limits" title="Link to this heading">¶</a></h3>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">newest_coverage</span></code> keeps alternate-host carriers available until selection so
+reserving a fresh source cannot discard an otherwise eligible complementary
+source. Equivalent copies cannot consume multiple selection slots.</p></li>
+<li><p>Byte-identical carriers remain eligible for freshness ranking; their grade,
+supported date and configured label order decide which copy is selected,
+rather than file-path ordering. Ordinary coverage and edition selection use
+their existing ranking policy for byte carriers with differing evidence;
+equal-grade, identical-evidence ties retain the path keeper. Only one byte
+copy is selected, and selected sources are never flagged redundant later.</p></li>
+<li><p>Direct discovery-engine calls now validate the complete review policy before
+model routing, output setup or acquisition, including dry runs, matching CLI
+preflight.</p></li>
+<li><p>Cache impact: no additional review-cache invalidation, prompt changes or paid
+regrading. Selection is recomputed from cached grades; newly selected sources
+may need extraction. The separate extracted-text cache migration below still
+causes its documented one-time regrade.</p></li>
+</ul>
+</section>
+<section id="changed-review-cache-keyed-on-extracted-text">
+<h3>Changed (review cache keyed on extracted text)<a class="headerlink" href="#changed-review-cache-keyed-on-extracted-text" title="Link to this heading">¶</a></h3>
+<ul class="simple">
+<li><p>Document-review grades are now cached by the SHA-256 of the document’s full
+extracted text instead of its file bytes. A re-download whose markup changed
+(session tokens, scripts, ads) but whose extracted text did not reuses its
+grade instead of being regraded, which could change labels and selection
+between otherwise identical runs. Grading inputs, prompts and selection are
+unchanged; changed text still regrades.</p></li>
+<li><p>A file that can no longer be read from disk at review is now recorded as
+<code class="docutils literal notranslate"><span class="pre">skipped_unreadable</span></code>, like other unreadable documents, instead of a
+non-retryable review failure.</p></li>
+<li><p>Cache impact: every domain’s existing review cache misses once, so the next
+discovery run regrades its downloads (paid review calls). Extraction,
+reconciliation and validation caches are unchanged.</p></li>
+</ul>
+</section>
+<section id="fixed-freshness-selection-ties-and-duplicate-evidence">
+<h3>Fixed (freshness selection ties and duplicate evidence)<a class="headerlink" href="#fixed-freshness-selection-ties-and-duplicate-evidence" title="Link to this heading">¶</a></h3>
+<ul class="simple">
+<li><p>With <code class="docutils literal notranslate"><span class="pre">newest_coverage</span></code>, equally fresh sources now compete on complementary
+coverage before URL. Comparative deduplication no longer discards a preferred
+dated source just because another source repeats its evidence.</p></li>
+<li><p>No review regrading or cache-key changes. Newly selected documents may need
+extraction. Default selection and <code class="docutils literal notranslate"><span class="pre">prefer_newest</span></code> are unchanged.</p></li>
+</ul>
+</section>
+<section id="added-newest-coverage-labels">
+<h3>Added (newest coverage labels)<a class="headerlink" href="#added-newest-coverage-labels" title="Link to this heading">¶</a></h3>
+<ul class="simple">
+<li><p>Opt-in <code class="docutils literal notranslate"><span class="pre">document_review.newest_coverage</span></code> selects the newest dated, verified
+primary at the best grade tier for listed coverage labels before normal
+coverage selection. This supports time-varying evidence without favoring
+undated records or changing review prompts.</p></li>
+<li><p>Cache impact: review grades and review cache keys are unchanged; selection is
+recomputed from cached grades. A changed selection may require extraction of
+newly selected documents.</p></li>
+</ul>
+</section>
 <section id="fixed-browser-driver-compatibility">
 <h3>Fixed (browser driver compatibility)<a class="headerlink" href="#fixed-browser-driver-compatibility" title="Link to this heading">¶</a></h3>
 <ul class="simple">
@@ -1818,6 +1878,10 @@ CLI, YAML config, and JSON-schema-driven extraction.</p>
             <ul>
 <li><a class="reference internal" href="#">Changelog</a><ul>
 <li><a class="reference internal" href="#unreleased">Unreleased</a><ul>
+<li><a class="reference internal" href="#fixed-freshness-selection-under-deduplication-and-host-limits">Fixed (freshness selection under deduplication and host limits)</a></li>
+<li><a class="reference internal" href="#changed-review-cache-keyed-on-extracted-text">Changed (review cache keyed on extracted text)</a></li>
+<li><a class="reference internal" href="#fixed-freshness-selection-ties-and-duplicate-evidence">Fixed (freshness selection ties and duplicate evidence)</a></li>
+<li><a class="reference internal" href="#added-newest-coverage-labels">Added (newest coverage labels)</a></li>
 <li><a class="reference internal" href="#fixed-browser-driver-compatibility">Fixed (browser driver compatibility)</a></li>
 <li><a class="reference internal" href="#removed-roster-confidence-column">Removed (roster <code class="docutils literal notranslate"><span class="pre">confidence</span></code> column)</a></li>
 <li><a class="reference internal" href="#added-reconciliation-as-of-date">Added (reconciliation as-of date)</a></li>

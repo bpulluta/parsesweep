@@ -1035,19 +1035,23 @@ leave screening off in domains that need proposals and change histories.</p>
 <td><p><code class="docutils literal notranslate"><span class="pre">false</span></code></p></td>
 <td><p>For domains where only the latest edition is valid (e.g. tariffs). Grading also asks for the effective date, and among qualified primaries (grade 3-4) a document whose quoted date provably precedes another’s is never chosen (a year or month spans the whole period). Undated documents are kept and ranked by grade, then provenance; a run note lists them. Each extra <code class="docutils literal notranslate"><span class="pre">keep_top</span></code> slot takes the next-newest edition, and comparative deduplication keeps the newest of proven-redundant copies. Requires <code class="docutils literal notranslate"><span class="pre">document_description</span></code>; rejected with <code class="docutils literal notranslate"><span class="pre">coverage</span></code>. Enabling it changes the grading prompt, so that domain’s documents are graded again once.</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">coverage</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">newest_coverage</span></code></p></td>
+<td><p>absent/off</p></td>
+<td><p>For complementary sources, list the <code class="docutils literal notranslate"><span class="pre">coverage</span></code> labels that need fresh reporting (e.g. current fees alongside historical approvals). In list order, prefer the newest dated primary in the best grade tier among dated sources for each label, subject to <code class="docutils literal notranslate"><span class="pre">keep_top</span></code> and host limits. Mutually exclusive with <code class="docutils literal notranslate"><span class="pre">prefer_newest</span></code>. Selection only: cached grades remain valid; changed selections may require extraction.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">coverage</span></code></p></td>
 <td><p>absent/off</p></td>
 <td><p>Domain-defined label → evidence-description map. Descriptions support target templates. Verified labels guide complementary source selection and trigger fallback for missing coverage. Labels use letters/digits/<code class="docutils literal notranslate"><span class="pre">_</span></code>/<code class="docutils literal notranslate"><span class="pre">-</span></code>, starting with a letter.</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">max_chars</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">max_chars</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">12000</span></code></p></td>
 <td><p>Text sent per document.</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">keywords</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">keywords</span></code></p></td>
 <td><p>classifier keywords</p></td>
 <td><p>Terms used to pick the excerpt sent for review.</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">deduplicate_redundant</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">deduplicate_redundant</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">true</span></code></p></td>
 <td><p>Drop copies whose review evidence (scope, claim kind, content quote, coverage) is identical. Deterministic; no LLM call.</p></td>
 </tr>
@@ -1067,8 +1071,31 @@ covered verified labels take priority, then grade, then supported publication
 dates (only for matching scope/claim-kind and compatible date precision), then
 labels carried by fewer already-selected documents (each label adds 1/(1 +
 documents already selected with it)), then provenance.
-Grades are cached by content and grading inputs in
-<code class="docutils literal notranslate"><span class="pre">discovered/.review_cache/</span></code> and reused across runs. Recordings are graded on
+<code class="docutils literal notranslate"><span class="pre">newest_coverage</span></code> reserves slots before normal coverage selection. It compares
+quoted source dates by period start, then period end, not the dates of individual
+facts. Equal grades and date bounds use normal coverage ordering before URL.
+A source can satisfy several freshness labels at once. Comparative deduplication
+keeps a better dated carrier even when an older source covers additional labels.
+With <code class="docutils literal notranslate"><span class="pre">newest_coverage</span></code>, alternate-host carriers remain available until selection
+applies host limits; an unselected copy cannot discard the only eligible source
+for another label. Once a source is selected, equivalent evidence copies cannot
+consume additional slots. Byte-identical copies also remain available for
+freshness ranking, so grade, quoted date and label order choose their selected
+representative, not filename order; at most one copy is selected. Ordinary
+coverage/edition selection also uses its existing ranking policy when byte
+carriers have differing evidence; equal-grade, identical-evidence ties retain
+the path keeper. Without coverage or edition preference, byte keepers remain
+ranked by grade then path.
+Undated sources can still fill ordinary slots. Use <code class="docutils literal notranslate"><span class="pre">prefer_newest</span></code> instead when
+one edition replaces another, not when older sources have facts worth retaining.
+Invalid review policies are rejected before model routing, output setup or
+acquisition for direct engine calls as well as CLI runs, including dry runs.
+These selection/preflight rules do not change grading inputs or invalidate
+review caches; newly selected sources may require extraction.
+Grades are cached by extracted text and grading inputs in
+<code class="docutils literal notranslate"><span class="pre">discovered/.review_cache/</span></code> and reused across runs, so a re-download whose
+markup changed (session tokens, scripts) but whose extracted text did not
+reuses its grade. Recordings are graded on
 their transcript: a run’s copy inherits the curated copy’s transcript (matched
 by SHA-256) before review. A recording not yet transcribed (first run) is kept
 without review and transcribed at extraction.</p>
@@ -1085,7 +1112,7 @@ one extra call). If it also fails (with <code class="docutils literal notranslat
 the document is <code class="docutils literal notranslate"><span class="pre">review_unverifiable</span></code>: held and not curated, a terminal outcome
 whose reason shows in <code class="docutils literal notranslate"><span class="pre">review.csv</span></code> <code class="docutils literal notranslate"><span class="pre">llm_reason</span></code>. It is stored as a negative
 entry in <code class="docutils literal notranslate"><span class="pre">discovered/.review_cache/</span></code> under the grade’s own key, so the same
-bytes and grading inputs are never billed again and the partition completes
+text and grading inputs are never billed again and the partition completes
 (worst case 2 calls per unique document per grading-input version). Changing a
 grading input (model, description, prompt, keywords, <code class="docutils literal notranslate"><span class="pre">max_chars</span></code>) changes the
 key and retries it, and an entry stored under earlier quote-matching rules is

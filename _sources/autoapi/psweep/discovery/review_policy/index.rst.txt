@@ -15,6 +15,7 @@ Functions
 .. autoapisummary::
 
    psweep.discovery.review_policy.iter_review_scopes
+   psweep.discovery.review_policy.normalize_newest_coverage
    psweep.discovery.review_policy.render_review_scope
    psweep.discovery.review_policy.validate_review_policy
 
@@ -27,12 +28,17 @@ Module Contents
    Validate all bindings before callers act on them, without materializing target rows.
 
 
+.. py:function:: normalize_newest_coverage(value: object) -> list[str] | None
+
+   Narrow dynamically loaded freshness labels before policy validation.
+
+
 .. py:function:: render_review_scope(description: str, coverage: dict[str, str] | None, target: collections.abc.Mapping[str, Any]) -> tuple[str, dict[str, str]]
 
    Render domain-authored review requirements against one untrusted target row.
 
 
-.. py:function:: validate_review_policy(context_fields: list[str] | None, coverage: dict[str, str] | None, *, prefer_newest: object = False) -> None
+.. py:function:: validate_review_policy(context_fields: list[str] | None, coverage: dict[str, str] | None, *, prefer_newest: object = False, newest_coverage: object = None) -> None
 
    Check metadata hints, coverage labels and selection mode before provider setup.
 
