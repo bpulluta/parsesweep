@@ -95,6 +95,50 @@ def test_wire_request_profile(monkeypatch, protected, profiled):
     assert bodies == [json.dumps(expected, separators=(",", ":")).encode()]
 
 
+@pytest.mark.parametrize("protected", [False, True])
+@pytest.mark.parametrize(
+    ("headers", "expected", "claimed"),
+    [
+        ({"X-LiteLLM-Response-Cost": "0.00012345"}, 0.00012345, True),
+        ({"x-litellm-response-cost": "0"}, 0.0, True),
+        ({"x-litellm-response-cost": "NaN"}, None, False),
+        ({"x-litellm-response-cost": "Infinity"}, None, False),
+        ({"x-litellm-response-cost": "-1"}, None, False),
+        ({"x-litellm-response-cost": "1, 2"}, None, False),
+        ({"x-litellm-response-cost": "None"}, None, False),
+        ({}, None, False),
+    ],
+)
+def test_gateway_charge_header_is_per_response(monkeypatch, protected, headers, expected, claimed):
+    model = "unmapped-gateway-model-fixture"
+    responses = iter([headers, {}])
+
+    def receive(request):
+        assert request.url.path == "/v1/chat/completions"
+        payload = _proxy_response(model=model).model_dump()
+        # A body extension alone is not a documented gateway charge.
+        payload["usage"]["cost"] = 99
+        return httpx.Response(200, json=payload, headers=next(responses))
+
+    init = httpx.Client.__init__
+    monkeypatch.setattr(
+        httpx.Client,
+        "__init__",
+        lambda self, **kw: init(self, **kw, transport=httpx.MockTransport(receive)),
+    )
+    monkeypatch.setenv("LLM_BASE_URL", BASE_URL)
+    monkeypatch.setenv("PSWEEP_SECURITY_MODE", "protected" if protected else "public")
+    client = _proxy(model)
+    with patch("psweep.extraction.llm_client.completion_cost", return_value=0.0) as local:
+        result = client.complete(MESSAGES)
+        assert result.usage["cost"] == expected
+        assert local.call_count == int(not claimed)
+        assert client.complete(MESSAGES).usage["cost"] is None
+    assert client.usage_snapshot["calls"] == 2
+    assert client.usage_snapshot["unknown_cost_calls"] == 2 - int(claimed)
+    assert client.usage_snapshot["cost"] == (expected or 0)
+
+
 def test_profile_is_strict_and_does_not_mutate_litellm(monkeypatch):
     monkeypatch.setattr(litellm, "drop_params", False)
     params = {"temperature": 0.3}

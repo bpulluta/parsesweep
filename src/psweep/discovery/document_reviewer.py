@@ -1662,7 +1662,7 @@ class DocumentReviewer:
                 for key in totals:
                     totals[key] += usage.get(key, 0) - baseline.get(key, 0)
             return {
-                "total_cost_usd": round(totals["cost"], 6),
+                "total_cost_usd": totals["cost"],
                 "llm_calls": totals["calls"],
                 "total_input_tokens": totals["input_tokens"],
                 "total_output_tokens": totals["output_tokens"],

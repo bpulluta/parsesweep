@@ -105,6 +105,23 @@ class Completion:
     refused: bool = False
 
 
+@dataclass(frozen=True)
+class _GatewayResponse:
+    response: Any
+    cost: float
+
+
+def _gateway_charge(value: str | None) -> float | None:
+    """Parse the LiteLLM Proxy per-request USD header; missing is not zero."""
+    if value is None:
+        return None
+    try:
+        amount = float(value)
+    except ValueError:
+        return None
+    return amount if math.isfinite(amount) and amount >= 0 else None
+
+
 class LLMClient:
     """
     Universal LLM client for structured data extraction.
@@ -245,11 +262,21 @@ class LLMClient:
         request["model"] = request["model"].removeprefix("openai/")
         for key in ("base_url", "api_key", "timeout", "ssl_verify", "drop_params"):
             request.pop(key, None)
+        # Read the same wire header whether the response is parsed by LiteLLM
+        # or directly by OpenAI. Keep only the amount, scoped to this attempt.
+        gateway_cost = None
+
+        def capture_charge(response: httpx.Response) -> None:
+            nonlocal gateway_cost
+            if response.is_success:
+                gateway_cost = _gateway_charge(response.headers.get("x-litellm-response-cost"))
+
         with httpx.Client(
             verify=self._tls_context,
             trust_env=False,
             follow_redirects=False,
             timeout=self.timeout,
+            event_hooks={"response": [capture_charge]} if self.base_url else None,
         ) as transport:
             client: OpenAI
             if not self.base_url and self.provider == "azure":
@@ -272,8 +299,10 @@ class LLMClient:
             with client:
                 if protected:
                     # Sensitive requests never enter provider plugins/callbacks.
-                    return client.chat.completions.create(**request)
-                return completion(**params, client=client, num_retries=0)
+                    result = client.chat.completions.create(**request)
+                else:
+                    result = completion(**params, client=client, num_retries=0)
+        return _GatewayResponse(result, gateway_cost) if gateway_cost is not None else result
 
     def _complete_with_backoff(self, params: dict[str, Any], before_request=None):
         """Retry transient provider failures (``is_transient_error``) with the shared backoff.
@@ -464,9 +493,12 @@ class LLMClient:
                 )
                 raise self._provider_error(retry_error) from None
 
+        gateway_cost = None
+        if isinstance(response, _GatewayResponse):
+            gateway_cost, response = response.cost, response.response
         usage = getattr(response, "usage", None)
         measured = {
-            "cost": self._cost(response, usage),
+            "cost": gateway_cost if gateway_cost is not None else self._cost(response, usage),
             "input_tokens": getattr(usage, "prompt_tokens", None),
             "output_tokens": getattr(usage, "completion_tokens", None),
         }

@@ -19,6 +19,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - No new configuration knobs, cache invalidation, regrading, or re-extraction.
 
 ### Fixed (LLM pricing evidence)
+- Proxy chat metering uses the gateway's `x-litellm-response-cost` header when
+  valid, including explicit zero, before consulting local pricing. It works in
+  public and protected modes, and discovery review preserves small charges
+  without rounding saved totals. No historical receipts or cache keys change.
 - A synthetic zero from the local pricing calculator no longer marks a chat
   attempt free when token usage or catalog pricing is missing. Positive computed
   costs and supported explicit provider charges are retained. No model rates,

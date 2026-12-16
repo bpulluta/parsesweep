@@ -1310,10 +1310,16 @@ This is retained history, not an invoice, a guaranteed budget, or a lifetime
 total. Search subscriptions or credits, downloads, infrastructure, and
 validation runs are not priced by the report. Catalog prices can differ from
 provider or proxy billing. The report adds no configuration knobs, changes no
-cache keys, and requires no regrading or re-extraction. For future chat calls,
-a calculator zero without usable token counts and catalog pricing is treated as
-unpriced unless the provider supplied an explicit supported charge. The report
-does not reprice old records.
+cache keys, and requires no regrading or re-extraction.
+
+For chat calls through a configured proxy, ParseSweep prefers the gateway's
+per-response `x-litellm-response-cost` USD header over local pricing in both
+public and protected modes. A valid zero is kept; missing, invalid, or negative
+values fall back to the existing metering rules and may be unpriced. This reads
+only the charge from the current response, not the gateway's spend logs or
+cumulative key spend. It doesn't require a catalog update or reprice old records.
+Without an explicit supported charge, a calculator zero without usable token
+counts and catalog pricing is treated as unpriced.
 
 **Discovery resume.** The checkpoint (`discovered/checkpoint.json`) records
 each target and shared source separately, keyed by the effective config
