@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed (search budgets and offline workload plans)
+- An explicit `discovery.runtime.max_search_calls` limits live attempts, including
+  retries, without reserving space for cache hits or unrendered queries. Tight
+  budgets preserve completed query results and report unfinished targets for resume.
+- `run --validate-config` and `discover --validate-config` show rendered primary
+  queries, conditional search work, and a retry-aware upper bound. No target-count
+  arithmetic is needed when leaving the explicit ceiling unset. A tight explicit
+  cap is flagged before running; workload bounds are not price estimates.
+- Cache impact: no changes to checkpoint or cache keys and no forced regrading.
+  Previously blocked targets can discover new documents that need review and extraction.
+
 ### Fixed (freshness selection under deduplication and host limits)
 - `newest_coverage` keeps alternate-host carriers available until selection so
   reserving a fresh source cannot discard an otherwise eligible complementary

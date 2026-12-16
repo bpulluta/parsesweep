@@ -11,6 +11,7 @@ import re
 import threading
 import time
 from collections import Counter, defaultdict, deque
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from dataclasses import replace as dataclass_replace
 from datetime import datetime, UTC
@@ -346,7 +347,6 @@ class DiscoveryEngine:
         self._reviewer = None
         self._fallback_pending: set[str] = set()
         self._acquisition_pending: dict[str, set[str]] = defaultdict(set)
-        self._seeker_target_idx_local = threading.local()
 
     @staticmethod
     def _emit_progress(request: DiscoveryRequest, message: str) -> None:
@@ -552,20 +552,8 @@ class DiscoveryEngine:
                 float(getattr(request, "seeker_cache_ttl_minutes", 0.0) or 0.0) * 60.0,
             ),
             cache_refresh=request.fresh and not request.dry_run,
-            before_request=self._before_seeker_request,
+            before_request=self._attempt_budget.reserve_search,
         )
-
-    def _before_seeker_request(self) -> None:
-        """Reserve one live search for whichever target the calling worker is on.
-
-        Bound once as the seeker's ``before_request`` callback (never reassigned,
-        so concurrent workers never race over a shared mutable callback). The
-        calling target's index comes from thread-local storage set in
-        ``_discover_target_candidates``: each worker thread runs exactly one job
-        at a time, so this is race-free without any per-call object mutation.
-        """
-        target_idx = getattr(self._seeker_target_idx_local, "value", None)
-        self._attempt_budget.reserve_search(target_idx=target_idx)
 
     @staticmethod
     def _seeker_jobs(inputs, *, query_slot: bool):
@@ -578,29 +566,30 @@ class DiscoveryEngine:
                 if slot < len(item.queries):
                     yield idx, dataclass_replace(item, queries=[item.queries[slot]], context=None)
 
-    def _reserve_seeker_budget_in_roster_order(self, seeker_jobs) -> None:
-        """Pre-allocate each job's share of the search budget before dispatch.
+    def _bounded_seeker_batches(self, jobs, *, workers: int, attempts_per_query: int):
+        """Parallelize only jobs whose worst-case attempts fit together.
 
-        Reserves one budget unit per job (``len(si.queries)`` units for a job
-        carrying more than one query) strictly in ``seeker_jobs`` order -- the same
-        order jobs are dispatched in, which is roster order for a plain pass and
-        slot-major (every target's first query, then every target's second, ...)
-        for a query-slot pass. Once one job would overflow the remaining budget,
-        it and every job after it are left unreserved, so budget keeps going to
-        earlier-roster/earlier-slot jobs even once dispatch is concurrent.
-
-        Jobs are still dispatched regardless of reservation -- a cache hit costs
-        no budget and needs none -- but an unreserved job's real search attempt
-        will fail with ``AttemptBudgetExceeded`` (see ``_before_seeker_request``).
-        A no-op when there is no budget limit.
+        Near the ceiling, run one job at a time in priority order. The seeker
+        reads the cache before each attempt and keeps earlier results if the
+        budget is denied partway through a job. Unused attempts are available
+        to the next batch, including fallback and recovery.
         """
-        if self._attempt_budget.max_search_calls is None:
-            return
-        for idx, si in seeker_jobs:
-            try:
-                self._attempt_budget.pre_reserve_target_searches(idx, len(si.queries))
-            except AttemptBudgetExceeded:
-                break
+        pending = next(jobs, None)
+        while pending is not None:
+            remaining = self._attempt_budget.remaining_searches()
+            batch = [pending]
+            owners = {pending[0]}
+            cost = len(pending[1].queries) * attempts_per_query
+            pending = next(jobs, None)
+            while pending is not None and len(batch) < workers and pending[0] not in owners:
+                next_cost = len(pending[1].queries) * attempts_per_query
+                if remaining is not None and cost + next_cost > remaining:
+                    break
+                batch.append(pending)
+                owners.add(pending[0])
+                cost += next_cost
+                pending = next(jobs, None)
+            yield batch
 
     def _discover_target_candidates(self, seeker, idx: int, seeker_input):
         """Execute discovery for a single target.
@@ -609,13 +598,12 @@ class DiscoveryEngine:
         error_type is "timeout", "budget", "provider", or None.
         Errors are returned as error_records (list of dicts) for parallelization.
         """
-        from .connectors.serpapi_seeker import SerpApiSearchTimeout
+        from .connectors.serpapi_seeker import SerpApiSearchBudgetExceeded, SerpApiSearchTimeout
 
         error_records = []
         discovered = []
         error_type = None
         try:
-            self._seeker_target_idx_local.value = idx
             discovered = seeker.discover(seeker_input)
         except SerpApiSearchTimeout as exc:
             discovered = exc.candidates
@@ -629,6 +617,8 @@ class DiscoveryEngine:
                 for message in exc.query_errors
             )
         except AttemptBudgetExceeded as exc:
+            if isinstance(exc, SerpApiSearchBudgetExceeded):
+                discovered = exc.candidates
             error_type = "budget"
             error_records.append(
                 build_error_record(exc, stage="discovery.seeker_discover", provider="serpapi")
@@ -753,56 +743,36 @@ class DiscoveryEngine:
             max_concurrent = max(
                 1, int(request.max_concurrent_downloads or DEFAULT_MAX_CONCURRENT_DOWNLOADS)
             )
-            seeker_jobs = list(self._seeker_jobs(seeker_inputs, query_slot=query_slot))
-            seeker_jobs = [(idx, si) for idx, si in seeker_jobs if si.queries]
+            seeker_jobs = (
+                (idx, si)
+                for idx, si in self._seeker_jobs(seeker_inputs, query_slot=query_slot)
+                if si.queries
+            )
 
-            # Pre-reserve search slots in roster/slot order to ensure earlier jobs always
-            # get priority, regardless of concurrent scheduling. This preserves the
-            # pre-Step-11b guarantee that "first N targets in roster order get the budget."
-            # Every job still dispatches -- a cache hit costs no budget -- but a job
-            # left unreserved will fail with AttemptBudgetExceeded on any real search
-            # attempt (see _before_seeker_request), surfacing as the usual "budget"
-            # outcome below.
-            self._reserve_seeker_budget_in_roster_order(seeker_jobs)
+            def discover_job(job):
+                idx, seeker_input = job
+                return self._discover_target_candidates(seeker, idx, seeker_input)
 
-            # bounded_results yields in *completion* order, but the consumption
-            # loop below keeps per-target state (seen[idx], slots[idx], ...)
-            # that is only correct when visited in submission order -- e.g. two
-            # query-slot jobs for the same target must be consumed in slot
-            # order, not whichever one's thread happens to finish first. Tag
-            # each job with its position so the actual discovery calls can
-            # still run concurrently, while the results are put back in
-            # submission order before anything reads them.
-            positioned_jobs = list(enumerate(seeker_jobs))
+            def discover_batches():
+                with ThreadPoolExecutor(max_workers=max_concurrent) as executor:
+                    for batch in self._bounded_seeker_batches(
+                        seeker_jobs,
+                        workers=max_concurrent,
+                        attempts_per_query=max(1, int(request.retry_max_attempts)),
+                    ):
+                        if len(batch) == 1:
+                            yield discover_job(batch[0])
+                        else:
+                            # Consume in submission order so fallback ranking stays slot-major.
+                            yield from executor.map(discover_job, batch)
 
-            # Jobs of one target (one per query slot in a fallback pass) share
-            # that target's pre-reserved budget, so they must reach it in slot
-            # order: run each target's jobs back to back on one worker. Targets
-            # still run concurrently, and groups are ordered by their first job,
-            # so budget admission stays deterministic however threads schedule.
-            jobs_by_target: dict[int, list] = {}
-            for position, (job_idx, seeker_input) in positioned_jobs:
-                jobs_by_target.setdefault(job_idx, []).append((position, seeker_input))
-
-            def _discover_target_jobs(group):
-                job_idx, jobs = group
-                return [
-                    (position, self._discover_target_candidates(seeker, job_idx, seeker_input))
-                    for position, seeker_input in jobs
-                ]
-
-            positioned_results = (
-                result
-                for group_results in bounded_results(
-                    _discover_target_jobs,
-                    list(jobs_by_target.items()),
-                    workers=max_concurrent,
+            if query_slot or self._attempt_budget.remaining_searches() is not None:
+                discovery_results = discover_batches()
+            else:
+                discovery_results = sorted(
+                    bounded_results(discover_job, seeker_jobs, workers=max_concurrent),
+                    key=itemgetter(0),
                 )
-                for result in group_results
-            )
-            discovery_results = (
-                result for _position, result in sorted(positioned_results, key=itemgetter(0))
-            )
 
             for idx, discovered, error_records, error_type in discovery_results:
                 target = seeker_targets[idx]
@@ -820,8 +790,14 @@ class DiscoveryEngine:
                             f"{len(error_records)} query timeout(s); retained "
                             f"{len(discovered)} candidate(s)."
                         )
+                    elif error_type == "budget":
+                        target_selection_metrics[idx]["pending_reason"] = "budget"
+                        notes.append(
+                            f"Search unfinished for {target_label}: live attempt budget reached; "
+                            f"retained {len(discovered)} candidate(s)."
+                        )
                     else:
-                        target_selection_metrics[idx]["pending_reason"] = error_type or "provider"
+                        target_selection_metrics[idx]["pending_reason"] = "provider"
                         notes.append(f"Search failed for {target_label}; target remains retryable.")
                     errors.extend(error_records)
                 group = list(selected_by_target[idx])

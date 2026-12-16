@@ -21,6 +21,14 @@ from psweep.discovery.network import send_get
 from psweep.security import resolve_tls_verification
 
 
+class SerpApiSearchBudgetExceeded(AttemptBudgetExceeded):
+    """Live attempts were denied; completed and cached queries are still usable."""
+
+    def __init__(self, message: str, candidates: list[dict[str, Any]]) -> None:
+        self.candidates = candidates
+        super().__init__(message)
+
+
 class SerpApiSearchTimeout(RuntimeError):  # noqa: N818 - public exception name
     """Explicit incomplete search, carrying results from completed queries."""
 
@@ -80,6 +88,7 @@ class SerpApiSeeker(BaseSeekerConnector):
         self._rate_limit_lock = threading.Lock()
         # Live outbound attempts, including retries and failed/time-out requests.
         # Cache hits are free; actual provider billing for failures is unknown.
+        self._attempt_count_lock = threading.Lock()
         self.queries_run: int = 0
         self.query_results: list[dict[str, Any]] = []
         # Optional on-disk result cache so re-running acquire during tuning does
@@ -127,7 +136,8 @@ class SerpApiSeeker(BaseSeekerConnector):
                 self.before_request()
             try:
                 self._respect_rate_limit()
-                self.queries_run += 1
+                with self._attempt_count_lock:
+                    self.queries_run += 1
                 return search_callable(params)
             except Exception as exc:
                 last_exc = exc
@@ -173,18 +183,24 @@ class SerpApiSeeker(BaseSeekerConnector):
 
         ranked_by_query: list[list[dict[str, Any]]] = []
         timeout_errors: list[str] = []
+        budget_error: AttemptBudgetExceeded | None = None
         for rendered_query in rendered_queries:
             try:
                 params = self._build_search_params(seeker_input, rendered_query)
                 results = self._cache_get(params)
                 cache_hit = results is not None
                 if results is None:
+                    if budget_error is not None:
+                        ranked_by_query.append([])
+                        continue
                     results = self._execute_search_with_retry(search_callable, params)
                 self._validate_response(results)
                 if not cache_hit:
                     self._cache_put(params, results)
-            except AttemptBudgetExceeded:
-                raise
+            except AttemptBudgetExceeded as exc:
+                budget_error = exc
+                ranked_by_query.append([])
+                continue
             except Exception as exc:
                 sanitized_message = self._sanitize_error_message(str(exc))
                 if _is_search_timeout(exc):
@@ -216,6 +232,10 @@ class SerpApiSeeker(BaseSeekerConnector):
             ranked_by_query.append(limited)
 
         deduped_candidates = _interleave_by_rank(ranked_by_query)
+        if budget_error is not None:
+            raise SerpApiSearchBudgetExceeded(
+                str(budget_error), deduped_candidates
+            ) from budget_error
         if timeout_errors:
             raise SerpApiSearchTimeout(deduped_candidates, timeout_errors)
         return deduped_candidates
