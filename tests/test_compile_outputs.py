@@ -147,7 +147,6 @@ def test_rows_dry_run_json_report_names_its_mode(tmp_path, monkeypatch):
 
 
 def test_retired_synthesis_guidance_is_gone():
-    from psweep.compilation import accounting
     from psweep.extraction import llm_factory
     from psweep.extraction.llm_client import LLMClient
 
@@ -157,4 +156,3 @@ def test_retired_synthesis_guidance_is_gone():
         message = str(exc)
     assert "synthesis" not in message and "model:" in message
     assert "synthesis" not in (llm_factory.__doc__ or "")
-    assert "compilation makes no" in accounting.build_pipeline_accounting.__doc__

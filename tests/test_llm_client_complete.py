@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import logging
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import httpx
 import litellm
@@ -234,19 +234,84 @@ def test_unpriced_or_unmetered_proxy_replies_are_unknown_cost(model, usage):
     assert client.usage["unknown_cost_calls"] == 1
 
 
-@pytest.mark.parametrize(
-    ("model", "tokens", "cost", "unknown"),
-    [("gpt-5.99-fixture", (1500, 170), None, 1), ("gemini-3.5-flash", (0, 0), 0.0, 0)],
-)
-def test_a_zero_price_is_free_only_for_a_catalogued_model(model, tokens, cost, unknown):
-    """litellm prices some unmapped names at 0/0; that zero is not a measured cost."""
-    client = _proxy(model)
+@pytest.mark.parametrize("usage", [None, litellm.Usage(), SimpleNamespace(prompt_tokens=10)])
+def test_catalogued_model_without_billable_usage_is_unpriced(usage):
+    model = "gpt-4o-mini"
     response = _proxy_response(model=model)
-    response.usage = litellm.Usage(prompt_tokens=tokens[0], completion_tokens=tokens[1])
-    with patch("psweep.extraction.llm_client.completion", return_value=response):
+    response.usage = usage
+    # The generic response_cost metadata can also come from a local calculation.
+    response._hidden_params["response_cost"] = 0.0
+    client = _proxy(model)
+
+    with patch.object(client, "_complete", return_value=response):
+        reply = client.complete(MESSAGES)
+
+    assert reply.usage["cost"] is None
+    assert client.usage_snapshot["calls"] == client.usage_snapshot["unknown_cost_calls"] == 1
+
+
+@pytest.mark.parametrize(
+    ("model", "cost"),
+    [("gpt-5.99-fixture", None), ("gemini/gemini-exp-1206", 0.0)],
+)
+def test_catalog_miss_is_not_confused_with_metered_free_catalog_rates(model, cost):
+    client = LLMClient(model=model)
+    response = _proxy_response(model=model)
+    response._hidden_params["custom_llm_provider"] = client.provider
+    with patch.object(client, "_complete", return_value=response):
         reply = client.complete(MESSAGES)
     assert reply.usage["cost"] == cost
-    assert client.usage["unknown_cost_calls"] == unknown
+    assert client.usage_snapshot["unknown_cost_calls"] == int(cost is None)
+
+
+def test_positive_time_metered_cost_survives_missing_token_usage():
+    model = "replicate/my-private-deployment"
+    client = LLMClient(model=model)
+    response = _proxy_response(model=model)
+    response._hidden_params["custom_llm_provider"] = "replicate"
+    response._response_ms = 1500
+    response.usage = None
+    expected = litellm.completion_cost(completion_response=response)
+    assert expected > 0
+    with patch.object(client, "_complete", return_value=response):
+        reply = client.complete(MESSAGES)
+    assert reply.usage == {"cost": expected, "input_tokens": None, "output_tokens": None}
+    assert client.usage_snapshot["unknown_cost_calls"] == 0
+
+
+def test_positive_metered_cost_survives_a_catalog_miss():
+    client = _proxy("my-private-deployment")
+    response = _proxy_response(model="gpt-4o-mini")
+    with patch.object(client, "_complete", return_value=response):
+        reply = client.complete(MESSAGES)
+    assert reply.usage["cost"] > 0
+    assert client.usage_snapshot["unknown_cost_calls"] == 0
+
+
+@pytest.mark.parametrize("charge", [0.0, 0.002])
+@pytest.mark.parametrize("base_url", [None, BASE_URL])
+def test_explicit_openrouter_usage_charge_requires_native_route(charge, base_url):
+    model = "openrouter/my-private-deployment"
+    client = LLMClient(model=model, base_url=base_url)
+    payload = _proxy_response(model=model).model_dump()
+    # Exercise the pinned adapter: it preserves the documented usage.cost field.
+    payload["usage"] = {"cost": charge}
+    response = litellm.OpenrouterConfig().transform_response(
+        model=model,
+        raw_response=httpx.Response(200, json=payload),
+        model_response=litellm.ModelResponse(),
+        logging_obj=Mock(),
+        request_data={},
+        messages=MESSAGES,
+        optional_params={},
+        litellm_params={},
+        encoding=None,
+    )
+    with patch.object(client, "_complete", return_value=response):
+        reply = client.complete(MESSAGES)
+    expected = charge if base_url is None else None
+    assert reply.usage["cost"] == expected
+    assert client.usage_snapshot["unknown_cost_calls"] == int(expected is None)
 
 
 def test_provider_failures_are_sanitized():

@@ -849,7 +849,6 @@ def _compile_saved_run(output, schema_path, tmp_path):
         domain="fixture",
         extraction_dir=output,
         output_dir=compiled,
-        compilation_stats={"total_rows": result.total_rows},
     )
     return result, accounting
 
@@ -865,9 +864,10 @@ def test_uncorrected_contract_keeps_failures_and_billed_attempts_explicit(workfl
     assert result.status == "failed"
     extraction = accounting["stages"]["extraction"]
     assert extraction["status"] == "completed_with_errors"
-    assert extraction["documents_billed"] == 6
-    assert extraction["current"] == {
+    assert extraction["runs"][0]["documents_processed"] == 6
+    assert extraction["activity"]["current_admission"] == {
         "documents_admitted": 1,
+        "documents_reused": 0,
         "documents_failed": 5,
         "documents_deferred": 0,
         "items_admitted": 0,
@@ -884,8 +884,9 @@ def test_corrected_contract_and_qualified_inputs_compile_the_permits(workflow, t
 
     result, accounting = _compile_saved_run(output, schema_path, tmp_path)
     assert result.total_rows == 5 and result.status == "success"
-    assert accounting["stages"]["extraction"]["current"]["items_admitted"] == 5
-    assert accounting["stages"]["extraction"]["documents_billed"] == 2
+    current = accounting["stages"]["extraction"]["activity"]["current_admission"]
+    assert current["items_admitted"] == 5
+    assert accounting["stages"]["extraction"]["runs"][0]["documents_processed"] == 2
 
 
 def test_valid_empty_results_stay_a_clean_success(workflow, tmp_path):
@@ -899,4 +900,5 @@ def test_valid_empty_results_stay_a_clean_success(workflow, tmp_path):
     result, accounting = _compile_saved_run(output, schema_path, tmp_path)
     assert result.total_rows == 0 and result.status == "success"
     assert accounting["stages"]["extraction"]["status"] == "completed"
-    assert accounting["stages"]["extraction"]["current"]["documents_failed"] == 0
+    current = accounting["stages"]["extraction"]["activity"]["current_admission"]
+    assert current["documents_failed"] == 0
