@@ -376,7 +376,10 @@
 <div class="table-wrapper autosummary longtable docutils container">
 <table class="autosummary longtable docutils align-default">
 <tbody>
-<tr class="row-odd"><td><p><a class="reference internal" href="#psweep.discovery.connectors.serpapi_seeker.SerpApiSearchTimeout" title="psweep.discovery.connectors.serpapi_seeker.SerpApiSearchTimeout"><code class="xref py py-obj docutils literal notranslate"><span class="pre">SerpApiSearchTimeout</span></code></a></p></td>
+<tr class="row-odd"><td><p><a class="reference internal" href="#psweep.discovery.connectors.serpapi_seeker.SerpApiSearchBudgetExceeded" title="psweep.discovery.connectors.serpapi_seeker.SerpApiSearchBudgetExceeded"><code class="xref py py-obj docutils literal notranslate"><span class="pre">SerpApiSearchBudgetExceeded</span></code></a></p></td>
+<td><p>Live attempts were denied; completed and cached queries are still usable.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="#psweep.discovery.connectors.serpapi_seeker.SerpApiSearchTimeout" title="psweep.discovery.connectors.serpapi_seeker.SerpApiSearchTimeout"><code class="xref py py-obj docutils literal notranslate"><span class="pre">SerpApiSearchTimeout</span></code></a></p></td>
 <td><p>Explicit incomplete search, carrying results from completed queries.</p></td>
 </tr>
 </tbody>
@@ -409,6 +412,14 @@
 </section>
 <section id="module-contents">
 <h2>Module Contents<a class="headerlink" href="#module-contents" title="Link to this heading">¶</a></h2>
+<dl class="py exception">
+<dt class="sig sig-object py" id="psweep.discovery.connectors.serpapi_seeker.SerpApiSearchBudgetExceeded">
+<span class="property"><span class="k"><span class="pre">exception</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">psweep.discovery.connectors.serpapi_seeker.</span></span><span class="sig-name descname"><span class="pre">SerpApiSearchBudgetExceeded</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">message</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">candidates</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">list</span><span class="p"><span class="pre">[</span></span><span class="pre">dict</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">Any</span><span class="p"><span class="pre">]</span></span><span class="p"><span class="pre">]</span></span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#psweep.discovery.connectors.serpapi_seeker.SerpApiSearchBudgetExceeded" title="Link to this definition">¶</a></dt>
+<dd><p>Bases: <a class="reference internal" href="../../../exceptions/index.html#psweep.exceptions.AttemptBudgetExceeded" title="psweep.exceptions.AttemptBudgetExceeded"><code class="xref py py-obj docutils literal notranslate"><span class="pre">psweep.exceptions.AttemptBudgetExceeded</span></code></a></p>
+<p>Live attempts were denied; completed and cached queries are still usable.</p>
+<p>Initialize self.  See help(type(self)) for accurate signature.</p>
+</dd></dl>
+
 <dl class="py exception">
 <dt class="sig sig-object py" id="psweep.discovery.connectors.serpapi_seeker.SerpApiSearchTimeout">
 <span class="property"><span class="k"><span class="pre">exception</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">psweep.discovery.connectors.serpapi_seeker.</span></span><span class="sig-name descname"><span class="pre">SerpApiSearchTimeout</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">candidates</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">list</span><span class="p"><span class="pre">[</span></span><span class="pre">dict</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">Any</span><span class="p"><span class="pre">]</span></span><span class="p"><span class="pre">]</span></span></span></em>, <em class="sig-param"><span class="n"><span class="pre">query_errors</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">list</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">]</span></span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#psweep.discovery.connectors.serpapi_seeker.SerpApiSearchTimeout" title="Link to this definition">¶</a></dt>
@@ -526,6 +537,7 @@ times out after retries, and <code class="docutils literal notranslate"><span cl
 <li><a class="reference internal" href="#classes">Classes</a></li>
 <li><a class="reference internal" href="#functions">Functions</a></li>
 <li><a class="reference internal" href="#module-contents">Module Contents</a><ul>
+<li><a class="reference internal" href="#psweep.discovery.connectors.serpapi_seeker.SerpApiSearchBudgetExceeded"><code class="docutils literal notranslate"><span class="pre">SerpApiSearchBudgetExceeded</span></code></a></li>
 <li><a class="reference internal" href="#psweep.discovery.connectors.serpapi_seeker.SerpApiSearchTimeout"><code class="docutils literal notranslate"><span class="pre">SerpApiSearchTimeout</span></code></a></li>
 <li><a class="reference internal" href="#psweep.discovery.connectors.serpapi_seeker.SerpApiSeeker"><code class="docutils literal notranslate"><span class="pre">SerpApiSeeker</span></code></a><ul>
 <li><a class="reference internal" href="#psweep.discovery.connectors.serpapi_seeker.SerpApiSeeker.discover"><code class="docutils literal notranslate"><span class="pre">SerpApiSeeker.discover()</span></code></a></li>

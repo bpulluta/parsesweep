@@ -14,6 +14,7 @@ Exceptions
 
 .. autoapisummary::
 
+   psweep.discovery.connectors.serpapi_seeker.SerpApiSearchBudgetExceeded
    psweep.discovery.connectors.serpapi_seeker.SerpApiSearchTimeout
 
 
@@ -35,6 +36,16 @@ Functions
 
 Module Contents
 ---------------
+
+.. py:exception:: SerpApiSearchBudgetExceeded(message: str, candidates: list[dict[str, Any]])
+
+   Bases: :py:obj:`psweep.exceptions.AttemptBudgetExceeded`
+
+
+   Live attempts were denied; completed and cached queries are still usable.
+
+   Initialize self.  See help(type(self)) for accurate signature.
+
 
 .. py:exception:: SerpApiSearchTimeout(candidates: list[dict[str, Any]], query_errors: list[str])
 

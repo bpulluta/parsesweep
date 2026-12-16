@@ -375,6 +375,20 @@
 and this project adheres to <a class="reference external" href="https://semver.org/spec/v2.0.0.html">Semantic Versioning</a>.</p>
 <section id="unreleased">
 <h2><a class="reference external" href="https://github.com/bpulluta/parsesweep/compare/v2.0.1...HEAD">Unreleased</a><a class="headerlink" href="#unreleased" title="Link to this heading">¶</a></h2>
+<section id="fixed-search-budgets-and-offline-workload-plans">
+<h3>Fixed (search budgets and offline workload plans)<a class="headerlink" href="#fixed-search-budgets-and-offline-workload-plans" title="Link to this heading">¶</a></h3>
+<ul class="simple">
+<li><p>An explicit <code class="docutils literal notranslate"><span class="pre">discovery.runtime.max_search_calls</span></code> limits live attempts, including
+retries, without reserving space for cache hits or unrendered queries. Tight
+budgets preserve completed query results and report unfinished targets for resume.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">run</span> <span class="pre">--validate-config</span></code> and <code class="docutils literal notranslate"><span class="pre">discover</span> <span class="pre">--validate-config</span></code> show rendered primary
+queries, conditional search work, and a retry-aware upper bound. No target-count
+arithmetic is needed when leaving the explicit ceiling unset. A tight explicit
+cap is flagged before running; workload bounds are not price estimates.</p></li>
+<li><p>Cache impact: no changes to checkpoint or cache keys and no forced regrading.
+Previously blocked targets can discover new documents that need review and extraction.</p></li>
+</ul>
+</section>
 <section id="fixed-freshness-selection-under-deduplication-and-host-limits">
 <h3>Fixed (freshness selection under deduplication and host limits)<a class="headerlink" href="#fixed-freshness-selection-under-deduplication-and-host-limits" title="Link to this heading">¶</a></h3>
 <ul class="simple">
@@ -1878,6 +1892,7 @@ CLI, YAML config, and JSON-schema-driven extraction.</p>
             <ul>
 <li><a class="reference internal" href="#">Changelog</a><ul>
 <li><a class="reference internal" href="#unreleased">Unreleased</a><ul>
+<li><a class="reference internal" href="#fixed-search-budgets-and-offline-workload-plans">Fixed (search budgets and offline workload plans)</a></li>
 <li><a class="reference internal" href="#fixed-freshness-selection-under-deduplication-and-host-limits">Fixed (freshness selection under deduplication and host limits)</a></li>
 <li><a class="reference internal" href="#changed-review-cache-keyed-on-extracted-text">Changed (review cache keyed on extracted text)</a></li>
 <li><a class="reference internal" href="#fixed-freshness-selection-ties-and-duplicate-evidence">Fixed (freshness selection ties and duplicate evidence)</a></li>

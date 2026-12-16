@@ -404,10 +404,14 @@ or more documents.</p></li>
 <li><p>and the run ends without <code class="docutils literal notranslate"><span class="pre">partial_failure</span></code>.</p></li>
 </ul>
 </li>
-<li><p><strong>Scale:</strong> run the full roster, with <code class="docutils literal notranslate"><span class="pre">runtime.max_search_calls</span></code> at roughly
-targets × queries and <code class="docutils literal notranslate"><span class="pre">runtime.max_review_calls</span></code> at roughly
-3 × <code class="docutils literal notranslate"><span class="pre">max_per_target</span></code> as attempt ceilings. A review ceiling below a target’s
-need leaves it incomplete and keeps its older documents.</p></li>
+<li><p><strong>Scale:</strong> review the search workload with <code class="docutils literal notranslate"><span class="pre">psweep</span> <span class="pre">run</span> <span class="pre">--config</span> <span class="pre">…</span> <span class="pre">--validate-config</span></code>.
+Omit <code class="docutils literal notranslate"><span class="pre">runtime.max_search_calls</span></code> to let rendered queries and retries determine
+the workload, or set a hard limit on live attempts per run. Cache hits are free;
+check the discovery summary for targets left pending before paying for extraction.
+<code class="docutils literal notranslate"><span class="pre">runtime.max_review_calls</span></code> remains a separate per-target limit on paid review
+attempts. Crawl, fallback and escalation can add work beyond the primary
+acquisition limit; a tight review ceiling preserves older documents and leaves
+the target incomplete.</p></li>
 <li><p><strong>Keep the config honest:</strong> every remaining key traces to a measurement;
 delete keys that restate a built-in default. Exception: do not touch
 <code class="docutils literal notranslate"><span class="pre">extraction.timeout_seconds</span></code> or <code class="docutils literal notranslate"><span class="pre">save_discovered</span></code> once records exist (they
