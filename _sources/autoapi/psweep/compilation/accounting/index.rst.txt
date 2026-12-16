@@ -5,17 +5,7 @@ psweep.compilation.accounting
 
 .. autoapi-nested-parse::
 
-   Pipeline run accounting for the compile stage.
-
-   This module builds the unified ``run_accounting.json`` payload and the
-   per-run compilation manifest. The logic is a factual log of what happened
-   across the discover -> extract -> compile pipeline, gathered from immutable
-   run manifests. It lives here (rather than in the thin CLI layer) so it can be
-   built and tested without invoking the ``compile`` Click command.
-
-   Public API: :func:`build_pipeline_accounting`,
-   :func:`write_compilation_run_manifest`, :func:`latest_compilation_manifest`,
-   :func:`collect_discovery_manifests`.
+   Report retained pipeline activity and persist compilation run manifests.
 
 
 
@@ -25,40 +15,33 @@ Functions
 .. autoapisummary::
 
    psweep.compilation.accounting.build_pipeline_accounting
-   psweep.compilation.accounting.canonical_discovery_manifest_path
    psweep.compilation.accounting.collect_discovery_manifests
    psweep.compilation.accounting.latest_compilation_manifest
+   psweep.compilation.accounting.llm_accounting
    psweep.compilation.accounting.write_compilation_run_manifest
 
 
 Module Contents
 ---------------
 
-.. py:function:: build_pipeline_accounting(*, domain: str, extraction_dir: pathlib.Path, output_dir: pathlib.Path, compilation_stats: dict[str, Any]) -> dict[str, Any]
+.. py:function:: build_pipeline_accounting(*, domain: str, extraction_dir: pathlib.Path, output_dir: pathlib.Path) -> dict[str, Any]
 
-   Build run_accounting.json: a factual, cumulative log of discover, extract and compile.
-
-   Histories accumulate across immutable run manifests (discovery runs, plus
-   ``run_manifests/`` under the extraction and compilation dirs). Discovery,
-   extraction and reconciliation LLM costs sum into ``summary.total_cost_usd``.
-   By default compilation makes no LLM calls; opt-in reconciliation receipts retain
-   spend after failed exports, with matching manifest costs counted only as fallback.
-   Flat-rate search APIs count queries only.
-
-
-.. py:function:: canonical_discovery_manifest_path(domain: str, manifest_path: pathlib.Path, run_id: str) -> str
-
-   Prefer ``runs/<run_id>/manifest.json`` over the ``latest`` pointer.
+   Build a non-invoice snapshot of retained evidence, without running any stage.
 
 
 .. py:function:: collect_discovery_manifests(domain: str) -> list[pathlib.Path]
 
-   Discovery run manifests for *domain* plus the ``latest`` pointer, sorted by path.
+   Canonical manifests, immutable outcome copies and the latest pointer.
 
 
 .. py:function:: latest_compilation_manifest(output_dir: pathlib.Path) -> dict[str, Any] | None
 
    The newest compilation run manifest (stamped file names sort chronologically).
+
+
+.. py:function:: llm_accounting(costs: dict[str, Any]) -> dict[str, Any]
+
+   Normalize an LLM meter; a source's zero subtotal is not necessarily priced.
 
 
 .. py:function:: write_compilation_run_manifest(*, output_dir: pathlib.Path, schema_id: str, mode: str, stats: dict[str, Any], started_at: datetime.datetime, build_fingerprint: str | None, table_sha256: str | None, status: str = 'success', costs: dict[str, Any] | None = None, reconciliation: dict[str, Any] | None = None) -> pathlib.Path | None

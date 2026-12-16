@@ -370,31 +370,23 @@
         <article role="main" id="furo-main-content">
           <section id="module-psweep.compilation.accounting">
 <span id="psweep-compilation-accounting"></span><h1>psweep.compilation.accounting<a class="headerlink" href="#module-psweep.compilation.accounting" title="Link to this heading">¶</a></h1>
-<p>Pipeline run accounting for the compile stage.</p>
-<p>This module builds the unified <code class="docutils literal notranslate"><span class="pre">run_accounting.json</span></code> payload and the
-per-run compilation manifest. The logic is a factual log of what happened
-across the discover -&gt; extract -&gt; compile pipeline, gathered from immutable
-run manifests. It lives here (rather than in the thin CLI layer) so it can be
-built and tested without invoking the <code class="docutils literal notranslate"><span class="pre">compile</span></code> Click command.</p>
-<p>Public API: <a class="reference internal" href="#psweep.compilation.accounting.build_pipeline_accounting" title="psweep.compilation.accounting.build_pipeline_accounting"><code class="xref py py-func docutils literal notranslate"><span class="pre">build_pipeline_accounting()</span></code></a>,
-<a class="reference internal" href="#psweep.compilation.accounting.write_compilation_run_manifest" title="psweep.compilation.accounting.write_compilation_run_manifest"><code class="xref py py-func docutils literal notranslate"><span class="pre">write_compilation_run_manifest()</span></code></a>, <a class="reference internal" href="#psweep.compilation.accounting.latest_compilation_manifest" title="psweep.compilation.accounting.latest_compilation_manifest"><code class="xref py py-func docutils literal notranslate"><span class="pre">latest_compilation_manifest()</span></code></a>,
-<a class="reference internal" href="#psweep.compilation.accounting.collect_discovery_manifests" title="psweep.compilation.accounting.collect_discovery_manifests"><code class="xref py py-func docutils literal notranslate"><span class="pre">collect_discovery_manifests()</span></code></a>.</p>
+<p>Report retained pipeline activity and persist compilation run manifests.</p>
 <section id="functions">
 <h2>Functions<a class="headerlink" href="#functions" title="Link to this heading">¶</a></h2>
 <div class="table-wrapper autosummary longtable docutils container">
 <table class="autosummary longtable docutils align-default">
 <tbody>
 <tr class="row-odd"><td><p><a class="reference internal" href="#psweep.compilation.accounting.build_pipeline_accounting" title="psweep.compilation.accounting.build_pipeline_accounting"><code class="xref py py-obj docutils literal notranslate"><span class="pre">build_pipeline_accounting</span></code></a>(→ dict[str, Any])</p></td>
-<td><p>Build run_accounting.json: a factual, cumulative log of discover, extract and compile.</p></td>
+<td><p>Build a non-invoice snapshot of retained evidence, without running any stage.</p></td>
 </tr>
-<tr class="row-even"><td><p><a class="reference internal" href="#psweep.compilation.accounting.canonical_discovery_manifest_path" title="psweep.compilation.accounting.canonical_discovery_manifest_path"><code class="xref py py-obj docutils literal notranslate"><span class="pre">canonical_discovery_manifest_path</span></code></a>(→ str)</p></td>
-<td><p>Prefer <code class="docutils literal notranslate"><span class="pre">runs/&lt;run_id&gt;/manifest.json</span></code> over the <code class="docutils literal notranslate"><span class="pre">latest</span></code> pointer.</p></td>
+<tr class="row-even"><td><p><a class="reference internal" href="#psweep.compilation.accounting.collect_discovery_manifests" title="psweep.compilation.accounting.collect_discovery_manifests"><code class="xref py py-obj docutils literal notranslate"><span class="pre">collect_discovery_manifests</span></code></a>(→ list[pathlib.Path])</p></td>
+<td><p>Canonical manifests, immutable outcome copies and the latest pointer.</p></td>
 </tr>
-<tr class="row-odd"><td><p><a class="reference internal" href="#psweep.compilation.accounting.collect_discovery_manifests" title="psweep.compilation.accounting.collect_discovery_manifests"><code class="xref py py-obj docutils literal notranslate"><span class="pre">collect_discovery_manifests</span></code></a>(→ list[pathlib.Path])</p></td>
-<td><p>Discovery run manifests for <em>domain</em> plus the <code class="docutils literal notranslate"><span class="pre">latest</span></code> pointer, sorted by path.</p></td>
-</tr>
-<tr class="row-even"><td><p><a class="reference internal" href="#psweep.compilation.accounting.latest_compilation_manifest" title="psweep.compilation.accounting.latest_compilation_manifest"><code class="xref py py-obj docutils literal notranslate"><span class="pre">latest_compilation_manifest</span></code></a>(→ dict[str, Any] | None)</p></td>
+<tr class="row-odd"><td><p><a class="reference internal" href="#psweep.compilation.accounting.latest_compilation_manifest" title="psweep.compilation.accounting.latest_compilation_manifest"><code class="xref py py-obj docutils literal notranslate"><span class="pre">latest_compilation_manifest</span></code></a>(→ dict[str, Any] | None)</p></td>
 <td><p>The newest compilation run manifest (stamped file names sort chronologically).</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="#psweep.compilation.accounting.llm_accounting" title="psweep.compilation.accounting.llm_accounting"><code class="xref py py-obj docutils literal notranslate"><span class="pre">llm_accounting</span></code></a>(→ dict[str, Any])</p></td>
+<td><p>Normalize an LLM meter; a source's zero subtotal is not necessarily priced.</p></td>
 </tr>
 <tr class="row-odd"><td><p><a class="reference internal" href="#psweep.compilation.accounting.write_compilation_run_manifest" title="psweep.compilation.accounting.write_compilation_run_manifest"><code class="xref py py-obj docutils literal notranslate"><span class="pre">write_compilation_run_manifest</span></code></a>(→ pathlib.Path | None)</p></td>
 <td><p>Persist one immutable compilation result and any current-run model usage.</p></td>
@@ -407,32 +399,26 @@ built and tested without invoking the <code class="docutils literal notranslate"
 <h2>Module Contents<a class="headerlink" href="#module-contents" title="Link to this heading">¶</a></h2>
 <dl class="py function">
 <dt class="sig sig-object py" id="psweep.compilation.accounting.build_pipeline_accounting">
-<span class="sig-prename descclassname"><span class="pre">psweep.compilation.accounting.</span></span><span class="sig-name descname"><span class="pre">build_pipeline_accounting</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">domain</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">extraction_dir</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">pathlib.Path</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">output_dir</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">pathlib.Path</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">compilation_stats</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">dict</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">Any</span><span class="p"><span class="pre">]</span></span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">dict</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">Any</span><span class="p"><span class="pre">]</span></span></span></span><a class="headerlink" href="#psweep.compilation.accounting.build_pipeline_accounting" title="Link to this definition">¶</a></dt>
-<dd><p>Build run_accounting.json: a factual, cumulative log of discover, extract and compile.</p>
-<p>Histories accumulate across immutable run manifests (discovery runs, plus
-<code class="docutils literal notranslate"><span class="pre">run_manifests/</span></code> under the extraction and compilation dirs). Discovery,
-extraction and reconciliation LLM costs sum into <code class="docutils literal notranslate"><span class="pre">summary.total_cost_usd</span></code>.
-By default compilation makes no LLM calls; opt-in reconciliation receipts retain
-spend after failed exports, with matching manifest costs counted only as fallback.
-Flat-rate search APIs count queries only.</p>
-</dd></dl>
-
-<dl class="py function">
-<dt class="sig sig-object py" id="psweep.compilation.accounting.canonical_discovery_manifest_path">
-<span class="sig-prename descclassname"><span class="pre">psweep.compilation.accounting.</span></span><span class="sig-name descname"><span class="pre">canonical_discovery_manifest_path</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">domain</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">manifest_path</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">pathlib.Path</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">run_id</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">str</span></span></span><a class="headerlink" href="#psweep.compilation.accounting.canonical_discovery_manifest_path" title="Link to this definition">¶</a></dt>
-<dd><p>Prefer <code class="docutils literal notranslate"><span class="pre">runs/&lt;run_id&gt;/manifest.json</span></code> over the <code class="docutils literal notranslate"><span class="pre">latest</span></code> pointer.</p>
+<span class="sig-prename descclassname"><span class="pre">psweep.compilation.accounting.</span></span><span class="sig-name descname"><span class="pre">build_pipeline_accounting</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">domain</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">extraction_dir</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">pathlib.Path</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">output_dir</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">pathlib.Path</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">dict</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">Any</span><span class="p"><span class="pre">]</span></span></span></span><a class="headerlink" href="#psweep.compilation.accounting.build_pipeline_accounting" title="Link to this definition">¶</a></dt>
+<dd><p>Build a non-invoice snapshot of retained evidence, without running any stage.</p>
 </dd></dl>
 
 <dl class="py function">
 <dt class="sig sig-object py" id="psweep.compilation.accounting.collect_discovery_manifests">
 <span class="sig-prename descclassname"><span class="pre">psweep.compilation.accounting.</span></span><span class="sig-name descname"><span class="pre">collect_discovery_manifests</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">domain</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">list</span><span class="p"><span class="pre">[</span></span><span class="pre">pathlib.Path</span><span class="p"><span class="pre">]</span></span></span></span><a class="headerlink" href="#psweep.compilation.accounting.collect_discovery_manifests" title="Link to this definition">¶</a></dt>
-<dd><p>Discovery run manifests for <em>domain</em> plus the <code class="docutils literal notranslate"><span class="pre">latest</span></code> pointer, sorted by path.</p>
+<dd><p>Canonical manifests, immutable outcome copies and the latest pointer.</p>
 </dd></dl>
 
 <dl class="py function">
 <dt class="sig sig-object py" id="psweep.compilation.accounting.latest_compilation_manifest">
 <span class="sig-prename descclassname"><span class="pre">psweep.compilation.accounting.</span></span><span class="sig-name descname"><span class="pre">latest_compilation_manifest</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">output_dir</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">pathlib.Path</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">dict</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">Any</span><span class="p"><span class="pre">]</span></span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span></span><a class="headerlink" href="#psweep.compilation.accounting.latest_compilation_manifest" title="Link to this definition">¶</a></dt>
 <dd><p>The newest compilation run manifest (stamped file names sort chronologically).</p>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="psweep.compilation.accounting.llm_accounting">
+<span class="sig-prename descclassname"><span class="pre">psweep.compilation.accounting.</span></span><span class="sig-name descname"><span class="pre">llm_accounting</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">costs</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">dict</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">Any</span><span class="p"><span class="pre">]</span></span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">dict</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">Any</span><span class="p"><span class="pre">]</span></span></span></span><a class="headerlink" href="#psweep.compilation.accounting.llm_accounting" title="Link to this definition">¶</a></dt>
+<dd><p>Normalize an LLM meter; a source’s zero subtotal is not necessarily priced.</p>
 </dd></dl>
 
 <dl class="py function">
@@ -506,9 +492,9 @@ Flat-rate search APIs count queries only.</p>
 <li><a class="reference internal" href="#functions">Functions</a></li>
 <li><a class="reference internal" href="#module-contents">Module Contents</a><ul>
 <li><a class="reference internal" href="#psweep.compilation.accounting.build_pipeline_accounting"><code class="docutils literal notranslate"><span class="pre">build_pipeline_accounting()</span></code></a></li>
-<li><a class="reference internal" href="#psweep.compilation.accounting.canonical_discovery_manifest_path"><code class="docutils literal notranslate"><span class="pre">canonical_discovery_manifest_path()</span></code></a></li>
 <li><a class="reference internal" href="#psweep.compilation.accounting.collect_discovery_manifests"><code class="docutils literal notranslate"><span class="pre">collect_discovery_manifests()</span></code></a></li>
 <li><a class="reference internal" href="#psweep.compilation.accounting.latest_compilation_manifest"><code class="docutils literal notranslate"><span class="pre">latest_compilation_manifest()</span></code></a></li>
+<li><a class="reference internal" href="#psweep.compilation.accounting.llm_accounting"><code class="docutils literal notranslate"><span class="pre">llm_accounting()</span></code></a></li>
 <li><a class="reference internal" href="#psweep.compilation.accounting.write_compilation_run_manifest"><code class="docutils literal notranslate"><span class="pre">write_compilation_run_manifest()</span></code></a></li>
 </ul>
 </li>

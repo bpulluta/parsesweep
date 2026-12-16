@@ -388,7 +388,7 @@ also in the full run. Failed or incomplete work and changed inputs can
 still incur charges.</p></li>
 <li><p><strong>Measure:</strong></p>
 <ul class="simple">
-<li><p>cost per stage in <code class="docutils literal notranslate"><span class="pre">compiled/run_accounting.json</span></code>,</p></li>
+<li><p>known LLM cost and unpriced attempts per stage from <code class="docutils literal notranslate"><span class="pre">psweep</span> <span class="pre">accounting</span> <span class="pre">&lt;domain&gt;</span></code>,</p></li>
 <li><p>discovery quality in <code class="docutils literal notranslate"><span class="pre">review.csv</span></code>,</p></li>
 <li><p>accuracy against 3-5 hand-labelled targets in <code class="docutils literal notranslate"><span class="pre">samples/</span></code>, with
 <code class="docutils literal notranslate"><span class="pre">validation.references</span></code> and <code class="docutils literal notranslate"><span class="pre">min_accuracy</span></code> set.</p></li>
@@ -541,9 +541,11 @@ batch beforehand with the configured <code class="docutils literal notranslate">
 documents extraction would read, and ignores reuse, targeting, review and
 search spend.</p></li>
 <li><p>Re-runs reuse verified complete work. Incomplete records, changed inputs or
-settings, and <code class="docutils literal notranslate"><span class="pre">--fresh</span></code> can trigger paid work again. Per-stage known costs and
-unpriced-call counts are in <code class="docutils literal notranslate"><span class="pre">outputs/&lt;domain&gt;/compiled/run_accounting.json</span></code>;
-compare them with provider billing rather than treating them as an invoice.</p></li>
+settings, and <code class="docutils literal notranslate"><span class="pre">--fresh</span></code> can trigger paid work again. Use <code class="docutils literal notranslate"><span class="pre">psweep</span> <span class="pre">accounting</span> <span class="pre">&lt;domain&gt;</span></code> for the retained history without paying for a rerun. Under
+<code class="docutils literal notranslate"><span class="pre">summary.llm</span></code>, a <code class="docutils literal notranslate"><span class="pre">null</span></code> total means unknown, not free; the known subtotal
+excludes unpriced attempts. Compare with provider billing rather than treating
+the report as an invoice. Use <code class="docutils literal notranslate"><span class="pre">--write</span></code> to refresh
+<code class="docutils literal notranslate"><span class="pre">outputs/&lt;domain&gt;/compiled/run_accounting.json</span></code> without changing exports or evidence.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">psweep</span> <span class="pre">run</span> <span class="pre">--yes</span></code> skips the confirmation prompt for unattended runs.</p></li>
 <li><p>Settle <code class="docutils literal notranslate"><span class="pre">extraction.timeout_seconds</span></code> and <code class="docutils literal notranslate"><span class="pre">pages.auto_locate.save_discovered</span></code>
 before a large run: they are part of the extraction reuse fingerprint, so

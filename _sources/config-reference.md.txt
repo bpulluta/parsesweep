@@ -1287,11 +1287,39 @@ the prompt. After a partial discovery, `run` warns before extraction starts
 incomplete targets) and then continues; re-run `psweep discover` first to
 retry the incomplete targets without paying for extraction.
 
-The compiled `run_accounting.json` reports known LLM costs, not a provider
-invoice or a guaranteed budget. Its `summary.unknown_cost_calls` includes
-unpriced discovery review, extraction and compilation calls; their unknown
-dollar amounts are not included in the known-cost total. Catalog pricing can
-also differ from a provider's or proxy's billed rates.
+### Run accounting
+
+`psweep accounting <domain>` prints JSON from retained local evidence in
+`outputs/<domain>/` without loading a run config, making provider requests,
+exporting tables, or writing a run manifest. Add `--write` to also atomically
+refresh `compiled/run_accounting.json`. CLI compilation refreshes the same
+snapshot after recording its run, including on export failure; a failed export
+is not a new table. Compile dry runs do not refresh accounting.
+
+Report schema `4.0.0` puts recorded LLM usage under `summary.llm` and each
+stage's and run's `llm`. Update consumers of the old JSON paths. `attempts`
+counts recorded physical attempts, not documents. `cost_usd` is `null` when
+the retained evidence is incomplete or attempts are unpriced;
+`known_cost_usd` is the supported subtotal, or `null` without priced evidence.
+A confirmed zero-cost workload (including confirmed no attempts) shows `0`,
+not `null`. `unpriced_attempts` is not a billable count, and token totals describe
+recorded usage only. Stage `activity` separates outcomes and live search attempts
+from LLM usage.
+
+This is retained history, not an invoice, a guaranteed budget, or a lifetime
+total. Search subscriptions or credits, downloads, infrastructure, and
+validation runs are not priced by the report. Catalog prices can differ from
+provider or proxy billing. The report adds no configuration knobs, changes no
+cache keys, and requires no regrading or re-extraction.
+
+For chat calls through a configured proxy, ParseSweep prefers the gateway's
+per-response `x-litellm-response-cost` USD header over local pricing in both
+public and protected modes. A valid zero is kept; missing, invalid, or negative
+values fall back to the existing metering rules and may be unpriced. This reads
+only the charge from the current response, not the gateway's spend logs or
+cumulative key spend. It doesn't require a catalog update or reprice old records.
+Without an explicit supported charge, a calculator zero without usable token
+counts and catalog pricing is treated as unpriced.
 
 **Discovery resume.** The checkpoint (`discovered/checkpoint.json`) records
 each target and shared source separately, keyed by the effective config

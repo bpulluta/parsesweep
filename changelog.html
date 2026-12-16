@@ -375,6 +375,33 @@
 and this project adheres to <a class="reference external" href="https://semver.org/spec/v2.0.0.html">Semantic Versioning</a>.</p>
 <section id="unreleased">
 <h2><a class="reference external" href="https://github.com/bpulluta/parsesweep/compare/v2.0.1...HEAD">Unreleased</a><a class="headerlink" href="#unreleased" title="Link to this heading">¶</a></h2>
+<section id="changed-retained-run-accounting">
+<h3>Changed (retained run accounting)<a class="headerlink" href="#changed-retained-run-accounting" title="Link to this heading">¶</a></h3>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">psweep</span> <span class="pre">accounting</span> <span class="pre">&lt;domain&gt;</span></code> reads retained local history without running
+pipeline stages. <code class="docutils literal notranslate"><span class="pre">--write</span></code> atomically refreshes <code class="docutils literal notranslate"><span class="pre">compiled/run_accounting.json</span></code>
+without changing tables or source evidence. CLI compile refreshes the report
+after recording success or failure; dry runs do not refresh it.</p></li>
+<li><p>Report schema <code class="docutils literal notranslate"><span class="pre">4.0.0</span></code> moves usage to <code class="docutils literal notranslate"><span class="pre">summary.llm</span></code> and stage/run <code class="docutils literal notranslate"><span class="pre">llm</span></code> objects.
+Update JSON consumers: <code class="docutils literal notranslate"><span class="pre">cost_usd:</span> <span class="pre">null</span></code> means unknown, not zero;
+<code class="docutils literal notranslate"><span class="pre">known_cost_usd</span></code> is the supported subtotal. Live searches and other activity
+are separate from LLM usage. Retained history is not a provider invoice.</p></li>
+<li><p>No new configuration knobs, cache invalidation, regrading, or re-extraction.</p></li>
+</ul>
+</section>
+<section id="fixed-llm-pricing-evidence">
+<h3>Fixed (LLM pricing evidence)<a class="headerlink" href="#fixed-llm-pricing-evidence" title="Link to this heading">¶</a></h3>
+<ul class="simple">
+<li><p>Proxy chat metering uses the gateway’s <code class="docutils literal notranslate"><span class="pre">x-litellm-response-cost</span></code> header when
+valid, including explicit zero, before consulting local pricing. It works in
+public and protected modes, and discovery review preserves small charges
+without rounding saved totals. No historical receipts or cache keys change.</p></li>
+<li><p>A synthetic zero from the local pricing calculator no longer marks a chat
+attempt free when token usage or catalog pricing is missing. Positive computed
+costs and supported explicit provider charges are retained. No model rates,
+routing, historical receipts, or cache keys changed.</p></li>
+</ul>
+</section>
 <section id="fixed-search-budgets-and-offline-workload-plans">
 <h3>Fixed (search budgets and offline workload plans)<a class="headerlink" href="#fixed-search-budgets-and-offline-workload-plans" title="Link to this heading">¶</a></h3>
 <ul class="simple">
@@ -1892,6 +1919,8 @@ CLI, YAML config, and JSON-schema-driven extraction.</p>
             <ul>
 <li><a class="reference internal" href="#">Changelog</a><ul>
 <li><a class="reference internal" href="#unreleased">Unreleased</a><ul>
+<li><a class="reference internal" href="#changed-retained-run-accounting">Changed (retained run accounting)</a></li>
+<li><a class="reference internal" href="#fixed-llm-pricing-evidence">Fixed (LLM pricing evidence)</a></li>
 <li><a class="reference internal" href="#fixed-search-budgets-and-offline-workload-plans">Fixed (search budgets and offline workload plans)</a></li>
 <li><a class="reference internal" href="#fixed-freshness-selection-under-deduplication-and-host-limits">Fixed (freshness selection under deduplication and host limits)</a></li>
 <li><a class="reference internal" href="#changed-review-cache-keyed-on-extracted-text">Changed (review cache keyed on extracted text)</a></li>

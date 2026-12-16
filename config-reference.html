@@ -2185,11 +2185,36 @@ the prompt. After a partial discovery, <code class="docutils literal notranslate
 (extraction uses the current curated set, which keeps earlier documents for
 incomplete targets) and then continues; re-run <code class="docutils literal notranslate"><span class="pre">psweep</span> <span class="pre">discover</span></code> first to
 retry the incomplete targets without paying for extraction.</p>
-<p>The compiled <code class="docutils literal notranslate"><span class="pre">run_accounting.json</span></code> reports known LLM costs, not a provider
-invoice or a guaranteed budget. Its <code class="docutils literal notranslate"><span class="pre">summary.unknown_cost_calls</span></code> includes
-unpriced discovery review, extraction and compilation calls; their unknown
-dollar amounts are not included in the known-cost total. Catalog pricing can
-also differ from a provider’s or proxy’s billed rates.</p>
+<section id="run-accounting">
+<h3>Run accounting<a class="headerlink" href="#run-accounting" title="Link to this heading">¶</a></h3>
+<p><code class="docutils literal notranslate"><span class="pre">psweep</span> <span class="pre">accounting</span> <span class="pre">&lt;domain&gt;</span></code> prints JSON from retained local evidence in
+<code class="docutils literal notranslate"><span class="pre">outputs/&lt;domain&gt;/</span></code> without loading a run config, making provider requests,
+exporting tables, or writing a run manifest. Add <code class="docutils literal notranslate"><span class="pre">--write</span></code> to also atomically
+refresh <code class="docutils literal notranslate"><span class="pre">compiled/run_accounting.json</span></code>. CLI compilation refreshes the same
+snapshot after recording its run, including on export failure; a failed export
+is not a new table. Compile dry runs do not refresh accounting.</p>
+<p>Report schema <code class="docutils literal notranslate"><span class="pre">4.0.0</span></code> puts recorded LLM usage under <code class="docutils literal notranslate"><span class="pre">summary.llm</span></code> and each
+stage’s and run’s <code class="docutils literal notranslate"><span class="pre">llm</span></code>. Update consumers of the old JSON paths. <code class="docutils literal notranslate"><span class="pre">attempts</span></code>
+counts recorded physical attempts, not documents. <code class="docutils literal notranslate"><span class="pre">cost_usd</span></code> is <code class="docutils literal notranslate"><span class="pre">null</span></code> when
+the retained evidence is incomplete or attempts are unpriced;
+<code class="docutils literal notranslate"><span class="pre">known_cost_usd</span></code> is the supported subtotal, or <code class="docutils literal notranslate"><span class="pre">null</span></code> without priced evidence.
+A confirmed zero-cost workload (including confirmed no attempts) shows <code class="docutils literal notranslate"><span class="pre">0</span></code>,
+not <code class="docutils literal notranslate"><span class="pre">null</span></code>. <code class="docutils literal notranslate"><span class="pre">unpriced_attempts</span></code> is not a billable count, and token totals describe
+recorded usage only. Stage <code class="docutils literal notranslate"><span class="pre">activity</span></code> separates outcomes and live search attempts
+from LLM usage.</p>
+<p>This is retained history, not an invoice, a guaranteed budget, or a lifetime
+total. Search subscriptions or credits, downloads, infrastructure, and
+validation runs are not priced by the report. Catalog prices can differ from
+provider or proxy billing. The report adds no configuration knobs, changes no
+cache keys, and requires no regrading or re-extraction.</p>
+<p>For chat calls through a configured proxy, ParseSweep prefers the gateway’s
+per-response <code class="docutils literal notranslate"><span class="pre">x-litellm-response-cost</span></code> USD header over local pricing in both
+public and protected modes. A valid zero is kept; missing, invalid, or negative
+values fall back to the existing metering rules and may be unpriced. This reads
+only the charge from the current response, not the gateway’s spend logs or
+cumulative key spend. It doesn’t require a catalog update or reprice old records.
+Without an explicit supported charge, a calculator zero without usable token
+counts and catalog pricing is treated as unpriced.</p>
 <p><strong>Discovery resume.</strong> The checkpoint (<code class="docutils literal notranslate"><span class="pre">discovered/checkpoint.json</span></code>) records
 each target and shared source separately, keyed by the effective config
 fingerprint and SHA-256 evidence of its files. Adding a target fetches only
@@ -2316,6 +2341,7 @@ document, verified by size, mtime and SHA-256 and carried to a re-downloaded fil
 with the same SHA-256. Page/section targeting: <code class="docutils literal notranslate"><span class="pre">.pages/</span></code>,
 <code class="docutils literal notranslate"><span class="pre">.sections/</span></code>. Review grades: <code class="docutils literal notranslate"><span class="pre">discovered/.review_cache/</span></code>. Delete a cache
 directory to force that work again.</p>
+</section>
 <section id="outputs">
 <h3>Outputs<a class="headerlink" href="#outputs" title="Link to this heading">¶</a></h3>
 <div class="highlight-text notranslate"><div class="highlight"><pre><span></span>outputs/&lt;domain&gt;/
@@ -2522,6 +2548,7 @@ and browser variables are described in <a class="reference internal" href="secur
 </li>
 <li><a class="reference internal" href="#document-types-and-limits">Document types and limits</a></li>
 <li><a class="reference internal" href="#runs-reuse-and-exit-codes">Runs, reuse and exit codes</a><ul>
+<li><a class="reference internal" href="#run-accounting">Run accounting</a></li>
 <li><a class="reference internal" href="#outputs">Outputs</a></li>
 </ul>
 </li>

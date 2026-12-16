@@ -406,6 +406,28 @@ token counts. Third-party libraries stay at warnings.</p></li>
 <dd><p>Show the version and exit.</p>
 </dd></dl>
 
+<section id="psweep-accounting">
+<h3>accounting<a class="headerlink" href="#psweep-accounting" title="Link to this heading">¶</a></h3>
+<p>Print retained run accounting as JSON without running pipeline stages.</p>
+<p class="rubric">Usage</p>
+<div class="highlight-shell notranslate"><div class="highlight"><pre><span></span>psweep<span class="w"> </span>accounting<span class="w"> </span><span class="o">[</span>OPTIONS<span class="o">]</span><span class="w"> </span>DOMAIN
+</pre></div>
+</div>
+<p class="rubric">Options</p>
+<dl class="std option">
+<dt class="sig sig-object std" id="cmdoption-psweep-accounting-write">
+<span class="sig-name descname"><span class="pre">--write</span></span><span class="sig-prename descclassname"></span><a class="headerlink" href="#cmdoption-psweep-accounting-write" title="Link to this definition">¶</a></dt>
+<dd><p>Also atomically refresh compiled/run_accounting.json.</p>
+</dd></dl>
+
+<p class="rubric">Arguments</p>
+<dl class="std option">
+<dt class="sig sig-object std" id="cmdoption-psweep-accounting-arg-DOMAIN">
+<span class="sig-name descname"><span class="pre">DOMAIN</span></span><span class="sig-prename descclassname"></span><a class="headerlink" href="#cmdoption-psweep-accounting-arg-DOMAIN" title="Link to this definition">¶</a></dt>
+<dd><p>Required argument</p>
+</dd></dl>
+
+</section>
 <section id="psweep-check-schema">
 <h3>check-schema<a class="headerlink" href="#psweep-check-schema" title="Link to this heading">¶</a></h3>
 <p>Check a JSON schema file.</p>
@@ -1334,6 +1356,7 @@ psweep run –config config/my_domain/run.yaml –target-limit 3 –yes</p>
             <ul>
 <li><a class="reference internal" href="#">Command Reference</a><ul>
 <li><a class="reference internal" href="#psweep">psweep</a><ul>
+<li><a class="reference internal" href="#psweep-accounting">accounting</a></li>
 <li><a class="reference internal" href="#psweep-check-schema">check-schema</a></li>
 <li><a class="reference internal" href="#psweep-compile">compile</a><ul>
 <li><a class="reference internal" href="#examples">Examples</a></li>
