@@ -55,7 +55,10 @@ def test_plan_lists_paid_calls_and_unpriced_models(tmp_path, monkeypatch, schema
             },
         },
     )
-    assert "SerpApi ≤6 queries for 3 targets (cache on; ceiling 50) + fallback" in out
+    assert "SerpApi: 6 primary queries for 3 targets" in out
+    assert "≤3 conditional fallback" in out
+    assert "≤27 live attempts before cache/checkpoint reuse (up to 3 attempts/query)" in out
+    assert "max_search_calls: 50 (explicit)" in out
     assert "gpt-4o-mini grades ≤4 downloads/target, keeps 2" in out
     assert "escalate acme-unpriced-1" in out
     assert "ceiling 12/target" in out
@@ -94,9 +97,102 @@ def test_plan_prices_a_target_query_field_once_per_target(tmp_path, monkeypatch,
     with patch("psweep.pipeline.subprocess.run") as stage:
         result = CliRunner().invoke(cli, ["run", "--config", str(path)], input="n\n")
     stage.assert_not_called()
-    assert "SerpApi ≤2 queries for 2 targets (cache on; ceiling none)" in " ".join(
-        result.output.split()
+    out = " ".join(result.output.split())
+    assert "SerpApi: 2 primary queries for 2 targets" in out
+    assert "max_search_calls: omitted (bounded by query workload and retry policy)" in out
+
+
+def test_validation_reports_rendered_search_workload_without_running_stages(
+    tmp_path, monkeypatch, schema_path
+):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "targets.csv").write_text("name,query\nA,A manual\nB,\nC,\n", encoding="utf-8")
+    path = tmp_path / "run.yaml"
+    path.write_text(
+        yaml.safe_dump(
+            {
+                "domain": "demo",
+                "schema": str(schema_path),
+                "models": {"cheap": "gpt-4o-mini", "strong": "gpt-4o"},
+                "discovery": {
+                    **FULL_DISCOVERY,
+                    "queries": ["{name} manual", "{name}   manual", "{optional?}", "{missing}"],
+                    "search": {"fallback_queries": ["{name}  manual", "{name} spec"]},
+                    "retry_policy": {"max_attempts": 2},
+                    "runtime": {"max_search_calls": 1},
+                },
+            }
+        )
     )
+    args = ["--config", str(path), "--validate-config", "--target-limit", "2"]
+    runner = CliRunner()
+    with (
+        patch("psweep.pipeline.subprocess.run") as stage,
+        patch("psweep.discovery.engine.DiscoveryEngine.run") as discover,
+    ):
+        run_result = runner.invoke(cli, ["run", *args])
+        discover_result = runner.invoke(cli, ["discover", *args, "--show-effective-config"])
+        quiet_result = runner.invoke(cli, ["discover", *args, "-q"])
+    stage.assert_not_called()
+    discover.assert_not_called()
+    for result in (run_result, discover_result, quiet_result):
+        assert result.exit_code == 0, result.output
+    for result in (run_result, discover_result):
+        out = " ".join(result.output.split())
+        assert "SerpApi: 2 primary queries for 2 targets; ≤2 conditional fallback" in out
+        assert "≤8 live attempts before cache/checkpoint reuse (up to 2 attempts/query)" in out
+        assert "at most 1 live attempt" in out
+        assert "may leave work pending" in out
+        assert "Cache hits may make the cap sufficient." in out
+        assert "not a price estimate or a prediction of cache hits" in out
+    assert "Run Plan" in run_result.output
+    assert "Proceed?" not in run_result.output
+    assert "discovery.runtime.max_search_calls" in discover_result.output
+    payload = json.loads(quiet_result.output)
+    assert payload["command"] == "discover"
+    assert payload["status"] == "valid"
+    assert payload["resolved"]["max_search_calls"] == 1
+    workload = payload["search_workload"]
+    assert workload["primary_queries"] == 2
+    assert workload["fallback_queries_max"] == 2
+    assert workload["uncapped_live_attempts_max"] == 8
+    assert workload["live_attempts_max"] == 1
+    assert workload["max_search_calls"] == 1
+    assert "may leave work pending" in workload["warning"]
+
+
+def test_search_workload_bounds_conditional_code_host_recovery():
+    from psweep.cli.search_workload import plan_search_workload
+    from psweep.discovery import DiscoveryRequest
+
+    request = DiscoveryRequest(
+        domain="demo",
+        targets=[{"name": "A", "urls": ["https://example.org/a"]}, {"name": "B"}],
+        document_review={"document_description": "Manual"},
+        document_classifier={"nice_to_have_keywords": ["manual"]},
+        link_prioritization_domain_scores={"example.org": 2, ".org": 1},
+        seeker_cache=False,
+    )
+    plan = plan_search_workload(request)
+    assert plan.primary_queries == 0
+    assert plan.recovery_queries_max == 2
+    assert plan.live_attempts_max == 6
+    assert plan.cache == "off"
+
+    request.queries = ["{name}"]
+    request.dry_run = True
+    assert plan_search_workload(request).recovery_queries_max == 0
+    request.dry_run = False
+    request.fallback_queries = ["{name} guide"]
+    plan = plan_search_workload(request)
+    assert plan.recovery_queries_max == 0
+    assert plan.fallback_queries_max == 2
+    assert plan.cache == "on"
+    request.fresh = True
+    assert plan_search_workload(request).cache == "bypassed (--fresh)"
+    request.dry_run = True
+    assert plan_search_workload(request).fallback_queries_max == 0
+    assert plan_search_workload(request).cache == "on"
 
 
 def test_execute_run_stages_reports_each_partial_stage_once():

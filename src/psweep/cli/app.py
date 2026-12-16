@@ -18,6 +18,7 @@ from psweep.cli.commands_discover import discover
 from psweep.cli.commands_extract import extract
 from psweep.cli.commands_gc import gc
 from psweep.cli.commands_validate import validate
+from psweep.cli.search_workload import plan_search_workload
 from psweep.discovery.constants import DEFAULT_REVIEW_KEEP_TOP
 from psweep.discovery.engine import DiscoveryEngine, DiscoveryRequest
 from psweep.discovery.garbage_collector import GarbageCollector
@@ -77,13 +78,7 @@ def _paid_call_rows(
     routes: dict[str, dict],
     request: DiscoveryRequest | None,
 ) -> dict[str, str]:
-    """Run-plan rows for the paid stages; no network or LLM call is made.
-
-    Search counts are an upper bound before the cache. Models resolve through
-    the config's registry; any without a catalog price are listed because
-    their spend is not metered in dollars.
-    """
-    from psweep.discovery.connectors.serpapi_seeker import resolve_search_queries
+    """Run-plan rows for the paid stages; no network or LLM call is made."""
     from psweep.utils.model_pricing import get_model_pricing
 
     rows: dict[str, str] = {}
@@ -96,18 +91,7 @@ def _paid_call_rows(
         return f"{route['model']} ({params})" if params else route["model"]
 
     if request is not None:
-        # The engine's own per-target query builder, so the plan counts what search runs.
-        inputs = DiscoveryEngine._build_seeker_inputs(request)  # noqa: SLF001
-        queries = sum(len(resolve_search_queries(item)) for item in inputs)
-        if queries:
-            ceiling = request.max_search_calls
-            rows["Search"] = (
-                f"SerpApi ≤{queries} queries for {len(inputs)} "
-                f"target{'' if len(inputs) == 1 else 's'} "
-                f"(cache {'on' if request.seeker_cache else 'off'}; "
-                f"ceiling {ceiling if ceiling is not None else 'none'})"
-                + (" + fallback for weak targets" if request.fallback_queries else "")
-            )
+        rows.update(plan_search_workload(request).rows())
         review = request.document_review or {}
         if "model" in routes:
             keep_top = review.get("keep_top", DEFAULT_REVIEW_KEEP_TOP)
@@ -208,7 +192,7 @@ def cli() -> None:
     "--validate-config",
     "validate_config_only",
     is_flag=True,
-    help="Validate the run configuration without executing stages.",
+    help="Validate the configuration and show the run plan without executing stages.",
 )
 @click.option("--yes", "-y", is_flag=True, help="Skip confirmation.")
 @click.option("--quiet", "-q", is_flag=True, help="Minimal output.")
@@ -290,7 +274,7 @@ def run(
         if discovery_enabled and not skip_discover:
             discover_inputs = resolve_command_config(
                 command="discover",
-                cli_values={"target_limit": target_limit},
+                cli_values={"target_limit": target_limit, "fresh": fresh},
                 config_data=cfg,
             )
             try:
@@ -343,6 +327,10 @@ def run(
 
     if validate_config_only:
         if not view.is_quiet:
+            view.config(
+                {"Stages": " → ".join(preflight_commands), **_paid_call_rows(routes, discovery)},
+                title="Run Plan",
+            )
             view.success("Runtime config validation passed for run command")
         raise click.exceptions.Exit(0)
 

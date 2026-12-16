@@ -12,6 +12,7 @@ import click
 from psweep.cli import run_log
 from psweep.cli.commands import domain_option
 from psweep.cli.dashboard import create_discovery_live_dashboard
+from psweep.cli.search_workload import plan_search_workload
 from psweep.cli.ui import (
     Verbosity,
     console,
@@ -55,7 +56,7 @@ def _discovery_error_lines(errors: list[dict]) -> list[str]:
     "--validate-config",
     "validate_config_only",
     is_flag=True,
-    help="Validate resolved command inputs and exit without running discovery",
+    help="Validate resolved inputs and show search workload without running discovery",
 )
 @domain_option
 @click.option(
@@ -163,7 +164,9 @@ def discover(
         view.error("Discovery preflight failed", str(exc))
         sys.exit(1)
 
+    request = DiscoveryRequest(**request_fields)
     if validate_config_only:
+        workload = plan_search_workload(request)
         if get_verbosity().is_quiet:
             click.echo(
                 json.dumps(
@@ -171,6 +174,7 @@ def discover(
                         "command": "discover",
                         "status": "valid",
                         "resolved": request_fields,
+                        "search_workload": workload.payload(),
                     },
                     indent=2,
                     sort_keys=True,
@@ -178,10 +182,10 @@ def discover(
                 )
             )
         else:
+            view.config(workload.rows(), title="Search Workload")
             print_success("Runtime config validation passed for discover command")
         return
 
-    request = DiscoveryRequest(**request_fields)
     targets = request.targets or []
     search_enabled = DiscoveryEngine._search_enabled(request)  # noqa: SLF001 - package-internal helper
 

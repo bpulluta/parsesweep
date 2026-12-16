@@ -202,6 +202,71 @@ def test_pending_download_failure_does_not_trigger_more_paid_search(harness):
     assert result.status == "failed"
 
 
+def test_cached_targets_do_not_take_live_slots_from_new_targets(harness):
+    responses, queries, _fetched, _grades, _decisions, _failures = harness
+    for label in "ABCD":
+        responses[f"initial {label}"] = []
+    engine = DiscoveryEngine()
+    state = {"enabled": True, "available": True}
+    warm = request(targets=[{"label": label} for label in "AB"])
+    engine._run_seeker(warm, state, [], [])
+    queries.clear()
+
+    req = request(
+        targets=[{"label": label} for label in "ABCD"],
+        fallback_queries=None,
+        max_search_calls=2,
+    )
+    result = DiscoveryEngine().run(req)
+
+    assert sorted(queries) == ["initial C", "initial D"]
+    assert payload(result)["stage_summaries"]["attempt_budget"]["search_calls"] == 2
+    assert not payload(result)["errors"]
+
+
+def test_retry_respects_roster_priority_and_counts_against_live_cap(harness):
+    responses, queries, _fetched, _grades, _decisions, _failures = harness
+    responses.update({"initial A": TimeoutError("fixture timeout"), "initial B": []})
+    req = request(
+        targets=[{"label": label} for label in "AB"],
+        fallback_queries=None,
+        max_search_calls=2,
+        retry_max_attempts=3,
+        retry_initial_backoff_seconds=0,
+        max_concurrent_downloads=4,
+    )
+    result = DiscoveryEngine().run(req)
+    assert queries == ["initial A", "initial A"]
+    assert payload(result)["stage_summaries"]["attempt_budget"]["search_calls"] == 2
+    assert any("live attempt budget reached" in note for note in payload(result)["notes"])
+
+
+def test_tight_cap_keeps_results_from_before_and_after_denied_query(harness):
+    responses, queries, fetched, _grades, decisions, _failures = harness
+    first, later = (f"https://sources.test/{name}.pdf" for name in ("first", "later"))
+    responses.update({"first Target": [first], "denied Target": [], "later Target": [later]})
+    decisions.update({first: 4, later: 4})
+    warm = request(queries=["later {label}"])
+    engine = DiscoveryEngine()
+    state = {"enabled": True, "available": True}
+    engine._run_seeker(warm, state, [], [])
+    queries.clear()
+
+    req = request(
+        queries=["first {label}", "denied {label}", "later {label}"],
+        fallback_queries=None,
+        max_search_calls=1,
+    )
+    result = DiscoveryEngine().run(req)
+    assert queries == ["first Target"]
+    assert set(fetched) == {first, later}
+    assert set(selected(result)) == {first, later}
+    assert result.status == "partial_failure"
+
+    DiscoveryEngine().run(req)
+    assert queries == ["first Target", "denied Target"]
+
+
 def test_search_budget_resume_reuses_initial_and_only_searches_pending_fallback(harness):
     responses, queries, fetched, grades, decisions, _failures = harness
     url = "https://sources.test/a.pdf"

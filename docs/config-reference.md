@@ -28,15 +28,20 @@ limits fail before any work starts. Relative `targets`, `pages.csv` and
 Check a config without network calls or run artifacts:
 
 ```bash
-pixi run psweep run --config config/<domain>/run.yaml --validate-config
-pixi run psweep discover --config config/<domain>/run.yaml --show-effective-config
+pixi run --locked psweep run --config config/<domain>/run.yaml --validate-config
+pixi run --locked psweep discover --config config/<domain>/run.yaml --validate-config --show-effective-config
 ```
 
 `run --validate-config` resolves every model used by the planned stages, including
-the explicit page locator, before any stage or confirmation prompt. This is an
-offline check against the pinned client libraries, not a test of provider availability.
+the explicit page locator, and prints the run plan without executing a stage.
+Discovery validation shows the same search workload: rendered primary queries,
+conditional fallback or recovery, and an upper bound on live attempts with retries.
+Counts are before cache or checkpoint reuse; they are not a price estimate.
+Validation is offline, not a test of provider availability. Always include
+`--validate-config` for offline inspection: `--show-effective-config` by itself
+prints settings and then continues into discovery.
 
-`--show-effective-config` lists every setting with its source: `(config)` or `(cli)` for values you set, and `(default)` for the built-in value a run will use (`none` means unset; for `max_files`, `max_review_calls` and `max_search_calls` that means unbounded). `psweep config --show-runtime-catalog` tags each key `required`, `optional` or `advanced`; `discovery.targets` or `discovery.sources` must be present, which preflight enforces.
+`--show-effective-config` lists every setting with its source: `(config)` or `(cli)` for values you set, and `(default)` for the built-in value a run will use (`none` means unset; for `max_files` and `max_review_calls` that means no explicit ceiling; for `max_search_calls`, see the rendered workload and retry bound below the settings). `psweep config --show-runtime-catalog` tags each key `required`, `optional` or `advanced`; `discovery.targets` or `discovery.sources` must be present, which preflight enforces.
 
 `config/TEMPLATE.yaml` is the search and review starter. Its uncommented values are required keys or deliberate recommendations, and the commented blocks are optional features:
 
@@ -222,7 +227,7 @@ whatever its text.
 | `runtime.max_concurrent_downloads` | `2` | Parallel downloads. |
 | `runtime.min_request_interval_ms` | `0` | Minimum delay between outbound requests. |
 | `runtime.max_review_calls` | unbounded | Physical review LLM attempts per target per run, including escalation, transport retries, and malformed-grade reattempts. Cache reuse consumes none. |
-| `runtime.max_search_calls` | unbounded | Physical live search attempts across the run, including retries and fallback/recovery searches. Cache reuse consumes none. |
+| `runtime.max_search_calls` | omitted (workload and retry policy bound attempts) | Optional hard ceiling on physical live search attempts across the run, including retries and fallback/recovery. Cache hits use no slots. A tight cap may leave targets pending; successful and cached query results are still eligible for selection. |
 | `retry_policy.max_attempts` | `3` | Total attempts per request. |
 | `retry_policy.initial_backoff_seconds` | `1.0` | Attempt N waits `initial · 2^(N−2)` … |
 | `retry_policy.max_backoff_seconds` | `8.0` | … capped here. |

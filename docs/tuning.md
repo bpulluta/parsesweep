@@ -28,10 +28,14 @@ addresses it; defaults and exact rules are in the
    - the accuracy gate passes on targets you did not tune on (`validate --sample N`),
    - cost per target is within budget,
    - and the run ends without `partial_failure`.
-6. **Scale:** run the full roster, with `runtime.max_search_calls` at roughly
-   targets × queries and `runtime.max_review_calls` at roughly
-   3 × `max_per_target` as attempt ceilings. A review ceiling below a target's
-   need leaves it incomplete and keeps its older documents.
+6. **Scale:** review the search workload with `psweep run --config … --validate-config`.
+   Omit `runtime.max_search_calls` to let rendered queries and retries determine
+   the workload, or set a hard limit on live attempts per run. Cache hits are free;
+   check the discovery summary for targets left pending before paying for extraction.
+   `runtime.max_review_calls` remains a separate per-target limit on paid review
+   attempts. Crawl, fallback and escalation can add work beyond the primary
+   acquisition limit; a tight review ceiling preserves older documents and leaves
+   the target incomplete.
 7. **Keep the config honest:** every remaining key traces to a measurement;
    delete keys that restate a built-in default. Exception: do not touch
    `extraction.timeout_seconds` or `save_discovered` once records exist (they
