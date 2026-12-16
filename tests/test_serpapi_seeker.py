@@ -6,6 +6,7 @@ from unittest.mock import Mock
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
+import requests
 
 from psweep.discovery import DiscoveryRequest
 from psweep.discovery.connectors import SerpApiSeeker, SeekerInput
@@ -247,6 +248,39 @@ def test_verified_transport_is_the_default(monkeypatch):
     assert parse_qs(urlsplit(calls[0][0]).query)["api_key"] == ["synthetic"]
     assert calls[0][1]["verify"] is True
     assert calls[0][1]["allow_redirects"] is False
+
+
+def test_unauthorized_search_points_to_effective_credential(monkeypatch):
+    def get(url, **_options):
+        assert parse_qs(urlsplit(url).query) == {
+            "engine": ["bing"],
+            "count": ["10"],
+            "q": ["test checklist filetype:pdf"],
+            "num": ["8"],
+            "api_key": ["synthetic-bing-key"],
+        }
+        reply = requests.Response()
+        reply.status_code = 401
+        reply.reason = "Unauthorized"
+        reply.url = url
+        reply.close = Mock()
+        return reply
+
+    monkeypatch.setenv("SERPAPI_API_KEY", "synthetic-bing-key")
+    monkeypatch.setattr("psweep.discovery.network.request_get", get)
+    seeker = SerpApiSeeker()
+    with pytest.raises(RuntimeError, match="HTTP 401 Unauthorized") as caught:
+        seeker.discover(
+            SeekerInput(
+                queries=["test checklist filetype:pdf"],
+                params={"engine": "bing", "count": 10},
+                max_results=8,
+            )
+        )
+    assert "exported value takes precedence" in str(caught.value)
+    assert "SERPAPI_API_KEY" in str(caught.value)
+    assert "synthetic-bing-key" not in str(caught.value)
+    assert seeker.queries_run == 1
 
 
 @pytest.mark.parametrize("setting", ["false", "0", "off"])

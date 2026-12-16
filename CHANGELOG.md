@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed (discovery reporting)
+- SerpApi progress distinguishes failed or unfinished searches from successful
+  searches with no candidates and no longer implies that a configured API key
+  proves connectivity. SerpApi HTTP 401 errors identify the active credential
+  setting to check without logging the key. The pre-extraction warning points
+  to the discovery manifest instead of counting saved checkpoint entries.
+  Search attempts, checkpoint reuse, cache keys, and regrading are unchanged.
+
 ### Changed (retained run accounting)
 - `psweep accounting <domain>` reads retained local history without running
   pipeline stages. `--write` atomically refreshes `compiled/run_accounting.json`

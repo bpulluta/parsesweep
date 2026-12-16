@@ -493,7 +493,7 @@ class DiscoveryEngine:
                 )
             )
         else:
-            notes.append("Search enabled; SerpApi seeker connected.")
+            notes.append("Search enabled; SerpApi API key is configured.")
 
         return (
             {
@@ -777,13 +777,11 @@ class DiscoveryEngine:
             for idx, discovered, error_records, error_type in discovery_results:
                 target = seeker_targets[idx]
                 target_label = self._target_label(target, idx + 1, request.partition_by)
-                self._emit_progress(
-                    request,
-                    f"seeker {idx + 1}/{total_inputs}: searching {target_label}",
-                )
+                search_status = ""
                 if error_records:
                     incomplete_targets.add(idx)
                     if error_type == "timeout":
+                        search_status = "search incomplete (timeout); "
                         target_selection_metrics[idx]["pending_reason"] = "provider"
                         notes.append(
                             f"Partial search for {target_label}: "
@@ -791,14 +789,16 @@ class DiscoveryEngine:
                             f"{len(discovered)} candidate(s)."
                         )
                     elif error_type == "budget":
+                        search_status = "search incomplete (attempt budget reached); "
                         target_selection_metrics[idx]["pending_reason"] = "budget"
                         notes.append(
                             f"Search unfinished for {target_label}: live attempt budget reached; "
                             f"retained {len(discovered)} candidate(s)."
                         )
                     else:
+                        search_status = "search failed; "
                         target_selection_metrics[idx]["pending_reason"] = "provider"
-                        notes.append(f"Search failed for {target_label}; target remains retryable.")
+                        notes.append(f"Search failed for {target_label}; target is incomplete.")
                     errors.extend(error_records)
                 group = list(selected_by_target[idx])
                 metric = target_selection_metrics[idx]
@@ -843,7 +843,9 @@ class DiscoveryEngine:
                     labels=[target_label],
                 )
                 selected_by_target[idx] = selected
-                selection_notes_by_target[idx] = selection_notes
+                selection_notes_by_target[idx] = (
+                    [] if idx in incomplete_targets and not group else selection_notes
+                )
                 metric["selected_candidates"] = len(selected)
                 metric["outcome"] = metrics[0]["outcome"]
                 if (
@@ -858,7 +860,7 @@ class DiscoveryEngine:
                 self._emit_progress(
                     request,
                     f"seeker {idx + 1}/{total_inputs}: {target_label} "
-                    f"-> {len(selected)} selected candidate(s)",
+                    f"-> {search_status}{len(selected)} selected candidate(s)",
                 )
             for idx in incomplete_targets:
                 target_selection_metrics[idx]["search_complete"] = False
@@ -890,9 +892,14 @@ class DiscoveryEngine:
                 "(opaque redirects): URL filters, ranking and deduplication cannot see their "
                 "real site before download. Check search.params."
             )
+        incomplete_summary = (
+            f"; {len(incomplete_targets)} of {total_inputs} search target(s) incomplete"
+            if incomplete_targets
+            else ""
+        )
         notes.append(
-            f"SerpApi seeker returned {total_discovered} candidate(s) "
-            f"across {total_inputs} target(s)."
+            f"SerpApi seeker collected {total_discovered} candidate(s) "
+            f"across {total_inputs} target(s){incomplete_summary}."
         )
         notes.extend(chain.from_iterable(selection_notes_by_target))
         notes.append(
@@ -4894,7 +4901,7 @@ class DiscoveryEngine:
                     if entry.get("fingerprint") == fingerprint and entry.get("fallback_pending")
                 }
 
-        # Search only active targets with a healthy provider.
+        # Search only active targets after checking local provider configuration.
         prioritizer_lineage: list[dict[str, object]] = []
         target_selection_metrics: list[dict[str, object]] = []
         seeker_raw_count = 0
@@ -4914,11 +4921,20 @@ class DiscoveryEngine:
             seeker_raw_count = sum(
                 int(metric.get("input_candidates", 0)) for metric in target_selection_metrics
             )
+            incomplete_count = sum(
+                metric.get("search_complete") is False for metric in target_selection_metrics
+            )
+            seeker_status = (
+                f"; {incomplete_count} of {len(target_selection_metrics)} "
+                "search target(s) incomplete"
+                if incomplete_count
+                else ""
+            )
             self._emit_progress(
                 request,
                 f"run: seeker stage completed: {seeker_raw_count} candidate(s) "
                 f"found across {len(target_selection_metrics)} target(s), "
-                f"{len(seeker_candidates)} selected",
+                f"{len(seeker_candidates)} selected{seeker_status}",
             )
 
         # Configured URLs of resumed targets were dropped with their rows.
