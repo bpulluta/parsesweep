@@ -21,7 +21,6 @@ from psweep.cli.commands_validate import validate
 from psweep.cli.search_workload import plan_search_workload
 from psweep.discovery.constants import DEFAULT_REVIEW_KEEP_TOP
 from psweep.discovery.engine import DiscoveryEngine, DiscoveryRequest
-from psweep.discovery.garbage_collector import GarbageCollector
 from psweep.discovery.request_inputs import discovery_request_fields
 from psweep.discovery.targets import TARGET_LIMIT_WITH_FRESH, iter_targets
 from psweep.exceptions import PipelineError
@@ -124,22 +123,6 @@ def _paid_call_rows(
     if unpriced:
         rows["Price unknown"] = f"{', '.join(unpriced)} (spend will not be metered in dollars)"
     return rows
-
-
-def partial_discovery_warning(workspace: Workspace) -> str:
-    """Warn that extraction follows a partial discovery (read-only checkpoint scan)."""
-    try:
-        incomplete = len(
-            GarbageCollector(workspace.root).scan_checkpoint_reachability().incomplete_owners
-        )
-        count = f" {incomplete} targets in the checkpoint are incomplete." if incomplete else ""
-    except (OSError, ValueError):
-        count = ""
-    return (
-        f"Discovery ended partial.{count} Extraction will use the current curated set, "
-        "which keeps earlier documents for incomplete targets. Re-run `psweep discover` "
-        "(completed work is reused) before paying for extraction, or let this run continue."
-    )
 
 
 class _PsweepGroup(click.Group):
@@ -425,7 +408,12 @@ def run(
 
     def _warn_partial(stage_name: str) -> None:
         if stage_name == "discover" and any(name == "extract" for name, _ in stage_cmds):
-            view.warning(partial_discovery_warning(workspace))
+            view.warning(
+                "Discovery ended partial. See the discovery run manifest for failures. "
+                "Extraction will continue with the current curated set, which may be incomplete. "
+                "To retry discovery before paying for extraction, stop this run and re-run "
+                "`psweep discover`."
+            )
 
     stage_env = run_log.child_env()
     try:

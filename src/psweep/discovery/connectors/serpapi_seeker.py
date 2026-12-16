@@ -14,7 +14,7 @@ from psweep.discovery.constants import RESERVED_SEARCH_PARAMS
 from psweep.discovery.targets import render_target_template
 from psweep.discovery.urls import canonical_url, url_host
 from psweep.utils.file_io import atomic_json
-from psweep.utils.retry import compute_backoff, is_transient_error
+from psweep.utils.retry import compute_backoff, http_status, is_transient_error
 from psweep.exceptions import AttemptBudgetExceeded
 from .base import BaseSeekerConnector, SeekerInput
 from psweep.discovery.network import send_get
@@ -202,6 +202,13 @@ class SerpApiSeeker(BaseSeekerConnector):
                 ranked_by_query.append([])
                 continue
             except Exception as exc:
+                if http_status(exc) == 401:
+                    query = self._sanitize_error_message(rendered_query)
+                    raise RuntimeError(
+                        f"SerpApi search failed for query '{query}': HTTP 401 Unauthorized. "
+                        "Check the configured API key. An exported value takes precedence "
+                        "over .env for SERPAPI_API_KEY in the CLI."
+                    ) from None
                 sanitized_message = self._sanitize_error_message(str(exc))
                 if _is_search_timeout(exc):
                     timeout_errors.append(

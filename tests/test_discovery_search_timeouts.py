@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
+import requests
 from click.testing import CliRunner
 from requests.exceptions import HTTPError, ReadTimeout
 
@@ -203,6 +204,29 @@ def test_engine_non_timeout_error_does_not_turn_into_partial_success(monkeypatch
     assert metrics[1]["search_complete"] is False
     assert metrics[2]["search_complete"] is False
     assert search.call_count == 4
+
+
+def test_search_progress_distinguishes_connection_failure_from_empty_results(monkeypatch, tmp_path):
+    def search(params):
+        if params["q"].startswith("partial "):
+            raise requests.exceptions.ConnectionError("Failed to resolve 'serpapi.com'")
+        return {"organic_results": []}
+
+    monkeypatch.setenv("SERPAPI_API_KEY", "fixture-key")
+    monkeypatch.setattr(SerpApiSeeker, "_build_search_callable", lambda self: search)
+    progress: list[str] = []
+    request = _engine_request(tmp_path)
+    request.progress_callback = progress.append
+    result = DiscoveryEngine().run(request)
+    manifest = json.loads(result.manifest_path.read_text())
+
+    assert "Search enabled; SerpApi API key is configured." in manifest["notes"]
+    no_results = "seeker returned 0 candidates; nothing to select."
+    assert f"first: {no_results}" in manifest["notes"]
+    assert f"partial: {no_results}" not in manifest["notes"]
+    assert "seeker 2/3: partial -> search failed; 0 selected candidate(s)" in progress
+    assert any("1 of 3 search target(s) incomplete" in message for message in progress)
+    assert any("Failed to resolve" in error["message"] for error in manifest["errors"])
 
 
 def test_partial_target_is_not_checkpointed_as_complete(monkeypatch, tmp_path):

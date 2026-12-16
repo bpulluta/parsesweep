@@ -7,10 +7,9 @@ from unittest.mock import patch
 import yaml
 from click.testing import CliRunner
 
-from psweep.cli.app import _paid_call_rows, partial_discovery_warning
+from psweep.cli.app import _paid_call_rows
 from psweep.cli.main import cli
 from psweep.pipeline import execute_run_stages
-from psweep.workspace import Workspace
 
 FULL_DISCOVERY = {
     "targets": "targets.csv",
@@ -209,35 +208,6 @@ def test_execute_run_stages_reports_each_partial_stage_once():
     assert order == ["discover", "extract", "compile"]
 
 
-def test_partial_warning_counts_incomplete_checkpoint_targets(tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
-    checkpoint = Workspace("demo").root / "discovered" / "checkpoint.json"
-    checkpoint.parent.mkdir(parents=True)
-    checkpoint.write_text(
-        json.dumps(
-            {
-                "entries": {
-                    "a": {"incomplete": True},
-                    "b": {"incomplete": True},
-                    "c": {"run_id": "r1"},
-                }
-            }
-        ),
-        encoding="utf-8",
-    )
-    message = partial_discovery_warning(Workspace("demo"))
-    assert "Discovery ended partial" in message
-    assert "2 targets in the checkpoint" in message
-    assert "psweep discover" in message
-
-
-def test_partial_warning_without_a_checkpoint_has_no_count(tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
-    message = partial_discovery_warning(Workspace("demo"))
-    assert message.startswith("Discovery ended partial.")
-    assert "targets in the checkpoint" not in message
-
-
 def test_run_warns_before_extraction_only_after_partial_discovery(
     tmp_path, monkeypatch, schema_path
 ):
@@ -263,6 +233,9 @@ def test_run_warns_before_extraction_only_after_partial_discovery(
     with patch("psweep.cli.app.execute_run_stages", fake):
         result = CliRunner().invoke(cli, ["run", "--config", str(path), "--yes"])
     assert "Discovery ended partial" in result.output
+    assert "discovery run manifest" in result.output
+    assert "psweep discover" in result.output
+    assert "targets in the checkpoint" not in result.output
 
     with patch("psweep.cli.app.execute_run_stages", fake):
         skipped = CliRunner().invoke(cli, ["run", "--config", str(path), "--yes", "--skip-extract"])
