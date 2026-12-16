@@ -12,6 +12,7 @@ No legacy fallbacks - requires LiteLLM to be installed.
 
 import json
 import logging
+import math
 import os
 import re
 import threading
@@ -102,6 +103,23 @@ class Completion:
     finish_reason: str | None
     usage: dict[str, Any]
     refused: bool = False
+
+
+@dataclass(frozen=True)
+class _GatewayResponse:
+    response: Any
+    cost: float
+
+
+def _gateway_charge(value: str | None) -> float | None:
+    """Parse the LiteLLM Proxy per-request USD header; missing is not zero."""
+    if value is None:
+        return None
+    try:
+        amount = float(value)
+    except ValueError:
+        return None
+    return amount if math.isfinite(amount) and amount >= 0 else None
 
 
 class LLMClient:
@@ -244,11 +262,21 @@ class LLMClient:
         request["model"] = request["model"].removeprefix("openai/")
         for key in ("base_url", "api_key", "timeout", "ssl_verify", "drop_params"):
             request.pop(key, None)
+        # Read the same wire header whether the response is parsed by LiteLLM
+        # or directly by OpenAI. Keep only the amount, scoped to this attempt.
+        gateway_cost = None
+
+        def capture_charge(response: httpx.Response) -> None:
+            nonlocal gateway_cost
+            if response.is_success:
+                gateway_cost = _gateway_charge(response.headers.get("x-litellm-response-cost"))
+
         with httpx.Client(
             verify=self._tls_context,
             trust_env=False,
             follow_redirects=False,
             timeout=self.timeout,
+            event_hooks={"response": [capture_charge]} if self.base_url else None,
         ) as transport:
             client: OpenAI
             if not self.base_url and self.provider == "azure":
@@ -271,8 +299,10 @@ class LLMClient:
             with client:
                 if protected:
                     # Sensitive requests never enter provider plugins/callbacks.
-                    return client.chat.completions.create(**request)
-                return completion(**params, client=client, num_retries=0)
+                    result = client.chat.completions.create(**request)
+                else:
+                    result = completion(**params, client=client, num_retries=0)
+        return _GatewayResponse(result, gateway_cost) if gateway_cost is not None else result
 
     def _complete_with_backoff(self, params: dict[str, Any], before_request=None):
         """Retry transient provider failures (``is_transient_error``) with the shared backoff.
@@ -334,28 +364,34 @@ class LLMClient:
             params["custom_llm_provider"] = litellm_provider(self.raw_model, self.provider)
         return params
 
-    def _cost(self, response: Any) -> float | None:
-        """Cost from litellm's bundled price map; ``None`` when unknown.
+    def _cost(self, response: Any, usage: Any) -> float | None:
+        """Price measured usage or an explicit provider charge; never estimate."""
+        # Native OpenRouter chat reports a USD charge in usage.cost. The same
+        # field on an arbitrary OpenAI-compatible proxy has no such contract.
+        if not self.base_url and self.model.startswith("openrouter/"):
+            charge = getattr(usage, "cost", None)
+            if type(charge) in {int, float} and math.isfinite(charge) and charge >= 0:
+                return float(charge)
 
-        A proxy route (``openai/<model>``) is unmapped, so its usage is
-        priced as the configured model. Estimates are never substituted.
-        litellm prices some unmapped names (e.g. new reasoning-model names)
-        at 0/0, so a zero for a model the pinned catalog cannot price is
-        unknown, not free.
-        """
-        cost = self._litellm_cost(response)
-        if cost == 0 and get_model_pricing(self.raw_model) is None:
-            logger.debug("Zero cost for an unpriced model is unknown (%s)", self.raw_model)
-            return None
+        cost = self._litellm_cost(response, usage)
+        if cost == 0:
+            # LiteLLM fills missing token counts with zero and may price
+            # unregistered names at 0/0. Neither proves the call was free.
+            tokens = (
+                getattr(usage, "prompt_tokens", None),
+                getattr(usage, "completion_tokens", None),
+            )
+            if None in tokens or not any(tokens) or get_model_pricing(self.raw_model) is None:
+                logger.debug("Zero cost without usage or pricing evidence (%s)", self.raw_model)
+                return None
         return cost
 
-    def _litellm_cost(self, response: Any) -> float | None:
+    def _litellm_cost(self, response: Any, usage: Any) -> float | None:
         try:
             return completion_cost(completion_response=response)
         except Exception as exc:  # noqa: BLE001 - unpriced: unknown cost
             logger.debug("Response cost unavailable (%s)", type(exc).__name__)
-        usage = getattr(response, "usage", None)
-        if not self.base_url or usage is None:
+        if not self.base_url:
             return None
         try:
             return sum(cost_per_token(model=self.raw_model, usage_object=usage))
@@ -457,9 +493,12 @@ class LLMClient:
                 )
                 raise self._provider_error(retry_error) from None
 
+        gateway_cost = None
+        if isinstance(response, _GatewayResponse):
+            gateway_cost, response = response.cost, response.response
         usage = getattr(response, "usage", None)
         measured = {
-            "cost": self._cost(response),
+            "cost": gateway_cost if gateway_cost is not None else self._cost(response, usage),
             "input_tokens": getattr(usage, "prompt_tokens", None),
             "output_tokens": getattr(usage, "completion_tokens", None),
         }

@@ -17,7 +17,7 @@ addresses it; defaults and exact rules are in the
    also in the full run. Failed or incomplete work and changed inputs can
    still incur charges.
 3. **Measure:**
-   - cost per stage in `compiled/run_accounting.json`,
+   - known LLM cost and unpriced attempts per stage from `psweep accounting <domain>`,
    - discovery quality in `review.csv`,
    - accuracy against 3-5 hand-labelled targets in `samples/`, with
      `validation.references` and `min_accuracy` set.
@@ -161,9 +161,12 @@ to log each request's size, response time and token counts.
   documents extraction would read, and ignores reuse, targeting, review and
   search spend.
 - Re-runs reuse verified complete work. Incomplete records, changed inputs or
-  settings, and `--fresh` can trigger paid work again. Per-stage known costs and
-  unpriced-call counts are in `outputs/<domain>/compiled/run_accounting.json`;
-  compare them with provider billing rather than treating them as an invoice.
+  settings, and `--fresh` can trigger paid work again. Use `psweep accounting
+  <domain>` for the retained history without paying for a rerun. Under
+  `summary.llm`, a `null` total means unknown, not free; the known subtotal
+  excludes unpriced attempts. Compare with provider billing rather than treating
+  the report as an invoice. Use `--write` to refresh
+  `outputs/<domain>/compiled/run_accounting.json` without changing exports or evidence.
 - `psweep run --yes` skips the confirmation prompt for unattended runs.
 - Settle `extraction.timeout_seconds` and `pages.auto_locate.save_discovered`
   before a large run: they are part of the extraction reuse fingerprint, so

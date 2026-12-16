@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed (retained run accounting)
+- `psweep accounting <domain>` reads retained local history without running
+  pipeline stages. `--write` atomically refreshes `compiled/run_accounting.json`
+  without changing tables or source evidence. CLI compile refreshes the report
+  after recording success or failure; dry runs do not refresh it.
+- Report schema `4.0.0` moves usage to `summary.llm` and stage/run `llm` objects.
+  Update JSON consumers: `cost_usd: null` means unknown, not zero;
+  `known_cost_usd` is the supported subtotal. Live searches and other activity
+  are separate from LLM usage. Retained history is not a provider invoice.
+- No new configuration knobs, cache invalidation, regrading, or re-extraction.
+
+### Fixed (LLM pricing evidence)
+- Proxy chat metering uses the gateway's `x-litellm-response-cost` header when
+  valid, including explicit zero, before consulting local pricing. It works in
+  public and protected modes, and discovery review preserves small charges
+  without rounding saved totals. No historical receipts or cache keys change.
+- A synthetic zero from the local pricing calculator no longer marks a chat
+  attempt free when token usage or catalog pricing is missing. Positive computed
+  costs and supported explicit provider charges are retained. No model rates,
+  routing, historical receipts, or cache keys changed.
+
 ### Fixed (search budgets and offline workload plans)
 - An explicit `discovery.runtime.max_search_calls` limits live attempts, including
   retries, without reserving space for cache hits or unrendered queries. Tight

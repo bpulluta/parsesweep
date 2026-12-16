@@ -128,22 +128,36 @@ def test_compile_fresh_dry_run_does_not_clear_output_directory(tmp_path: Path, m
 @pytest.mark.parametrize("status, code", [("success", 0), ("partial_failure", 3), ("failed", 1)])
 def test_compile_reconciliation_status_costs_and_exports(tmp_path, monkeypatch, status, code):
     """CLI publishes unresolved rows while explicitly reporting the stage outcome."""
+    from psweep.cli.run_view import RunView
     from psweep.compilation.data_compiler import DataCompiler
 
     monkeypatch.chdir(tmp_path)
     _patch_compiler(monkeypatch)
     monkeypatch.setattr(DataCompiler, "status", property(lambda _: status))
+    # Exercise fully priced, partially priced, and wholly unpriced invocations.
+    cost, attempts, unpriced = {
+        "success": (0.00000002, 1, 0),
+        "partial_failure": (0.02, 2, 1),
+        "failed": (0.0, 1, 1),
+    }[status]
     costs = {
-        "total_cost_usd": 0.02,
+        "total_cost_usd": cost,
         "total_input_tokens": 100,
         "total_output_tokens": 10,
-        "llm_calls": 1,
-        "unknown_cost_calls": 0,
+        "llm_calls": attempts,
+        "unknown_cost_calls": unpriced,
         "models": ["resolver-model"],
         "attempt_ids": ["attempt-1"],
         "run_id": "resolver-run-1",
     }
     stats = {"targets": 2, "resolved": 1, "unresolved": int(code > 0), "cached": 0, "pending": 0}
+    terminal = {}
+
+    def capture_summary(self, rows, title):
+        if title == "Compilation Summary":
+            terminal.update(rows)
+
+    monkeypatch.setattr(RunView, "summary", capture_summary)
     patched_compile = DataCompiler.compile_from_directory
 
     def with_usage(self, json_dir, **kwargs):
@@ -167,9 +181,16 @@ def test_compile_reconciliation_status_costs_and_exports(tmp_path, monkeypatch, 
     assert manifest["status"]["result"] == status
     assert manifest["costs"] == costs
     assert manifest["reconciliation"] == stats
-    assert (
-        json.loads((output / "run_accounting.json").read_text())["summary"]["total_cost_usd"]
-        == 0.02
+    report = json.loads((output / "run_accounting.json").read_text())
+    llm = report["stages"]["compilation"]["llm"]
+    assert llm["cost_usd"] == (None if unpriced else cost)
+    assert llm["known_cost_usd"] == (cost if unpriced < attempts else None)
+    assert llm["unpriced_attempts"] == unpriced
+    assert terminal["Reconciliation LLM Attempts"] == str(attempts)
+    assert terminal["Reconciliation Unpriced Attempts"] == str(unpriced)
+    assert terminal["Reconciliation LLM Cost (USD)"] == ("Unknown" if unpriced else f"${cost}")
+    assert terminal.get("Reconciliation Known Cost (USD)") == (
+        f"${cost} (subtotal)" if 0 < unpriced < attempts else None
     )
 
 
@@ -221,7 +242,12 @@ def test_compile_dry_run_disables_model_and_writes_no_manifest(tmp_path, monkeyp
 
 
 def test_export_failure_preserves_usage_and_records_failed_compile(tmp_path, monkeypatch):
-    from psweep.compilation.accounting import build_pipeline_accounting, latest_compilation_manifest
+    from datetime import datetime, UTC
+
+    from psweep.compilation.accounting import (
+        latest_compilation_manifest,
+        write_compilation_run_manifest,
+    )
     from psweep.compilation.data_compiler import DataCompiler
     from psweep.workspace import Workspace
 
@@ -231,7 +257,9 @@ def test_export_failure_preserves_usage_and_records_failed_compile(tmp_path, mon
     costs = {
         "total_cost_usd": 0.03,
         "llm_calls": 1,
+        "unknown_cost_calls": 0,
         "total_input_tokens": 12,
+        "total_output_tokens": 4,
         "attempt_ids": ["spent"],
         "run_id": "run-1",
     }
@@ -255,6 +283,15 @@ def test_export_failure_preserves_usage_and_records_failed_compile(tmp_path, mon
     output.mkdir()
     previous = output / "keep.csv"
     previous.write_text("previous export")
+    write_compilation_run_manifest(
+        output_dir=output,
+        schema_id=str(SCHEMA_PATH),
+        mode="document",
+        stats={"records": 8},
+        started_at=datetime.now(UTC),
+        build_fingerprint=None,
+        table_sha256=None,
+    )
     result = CliRunner().invoke(
         cli,
         [
@@ -272,11 +309,15 @@ def test_export_failure_preserves_usage_and_records_failed_compile(tmp_path, mon
     manifest = latest_compilation_manifest(output)
     assert manifest["status"]["result"] == "failed"
     assert manifest["lineage"]["table_sha256"] is None
-    accounting = build_pipeline_accounting(
-        domain="extracted", extraction_dir=extracted, output_dir=output, compilation_stats={}
-    )
-    assert accounting["summary"]["total_cost_usd"] == 0.03
-    assert accounting["summary"]["llm_calls_total"] == 2  # one extraction record + resolver call
+    accounting = json.loads((output / "run_accounting.json").read_text())
+    compilation = accounting["stages"]["compilation"]
+    assert compilation["llm"]["cost_usd"] == 0.03
+    assert compilation["llm"]["attempts"] == 1
+    assert compilation["runs"][-1]["status"] == "failed"
+    assert compilation["runs"][-1]["outputs"] == {}
+    published = compilation["activity"]["latest_published"]
+    assert published["run_id"] == compilation["runs"][0]["run_id"]
+    assert published["outputs"] == {"records": 8}
 
 
 @pytest.mark.parametrize("status", ["success", "partial_failure", "failed"])

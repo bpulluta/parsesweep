@@ -2275,6 +2275,20 @@ def test_one_repair_turns_a_paraphrased_quote_into_a_verbatim_grade(tmp_path, mo
     assert any("1 repaired" in note for note in notes)
 
 
+def test_review_cost_totals_preserve_sub_microdollar_charges(tmp_path, monkeypatch):
+    class SmallChargeClient(_RepairClient):
+        def respond(self, **kwargs):
+            return {
+                **super().respond(**kwargs),
+                "cost": 0.00000012,
+                "input_tokens": 10,
+                "output_tokens": 2,
+            }
+
+    reviewer, _, _ = _repair_review(tmp_path, monkeypatch, SmallChargeClient("documentdated"))
+    assert reviewer.get_costs()["total_cost_usd"] == 0.00000012
+
+
 def test_repair_names_the_rejected_text_but_never_supplies_source_text(tmp_path, monkeypatch):
     client = _RepairClient("document dated", "documentdated")
     _repair_review(tmp_path, monkeypatch, client)

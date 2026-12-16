@@ -461,6 +461,7 @@ def run(
 
 def _register_commands() -> None:
     """Register every stage on the single public Click group."""
+    from psweep.cli.commands_accounting import accounting
     from psweep.cli.utils_commands import (
         check_schema_cmd,
         config,
@@ -473,6 +474,7 @@ def _register_commands() -> None:
     for cmd in (
         extract,
         compile_command,
+        accounting,
         validate,
         discover,
         curate,

@@ -13,6 +13,7 @@ import click
 
 from psweep.cli import run_log
 from psweep.cli.commands import domain_option
+from psweep.cli.commands_accounting import write_accounting_report
 from psweep.cli.ui import (
     Verbosity,
     console,
@@ -35,8 +36,39 @@ from psweep.utils.file_io import artifact_sha256
 from psweep.workspace import Workspace
 from psweep.compilation.accounting import (
     build_pipeline_accounting,
+    llm_accounting,
     write_compilation_run_manifest,
 )
+
+
+def _refresh_compile_accounting(domain: str, input_dir: Path, output_dir: Path) -> Path | None:
+    try:
+        accounting = build_pipeline_accounting(
+            domain=domain, extraction_dir=input_dir, output_dir=output_dir
+        )
+        return write_accounting_report(output_dir, accounting)
+    except (OSError, ValueError, RuntimeError) as exc:
+        logging.getLogger(__name__).warning("run_accounting.json could not be written: %s", exc)
+        return None
+
+
+def _reconciliation_usage_rows(costs: dict[str, Any]) -> dict[str, str]:
+    if not costs:
+        return {}
+    llm = llm_accounting(costs)
+    attempts = llm["attempts"]
+    unpriced = llm["unpriced_attempts"]
+    rows = {
+        "Reconciliation LLM Attempts": "Unknown" if attempts is None else str(attempts),
+        "Reconciliation Unpriced Attempts": "Unknown" if unpriced is None else str(unpriced),
+    }
+    if llm["cost_usd"] is not None:
+        rows["Reconciliation LLM Cost (USD)"] = f"${llm['cost_usd']}"
+    else:
+        rows["Reconciliation LLM Cost (USD)"] = "Unknown"
+        if llm["known_cost_usd"] is not None:
+            rows["Reconciliation Known Cost (USD)"] = f"${llm['known_cost_usd']} (subtotal)"
+    return rows
 
 
 def _build_dedup_preview_report(
@@ -615,13 +647,7 @@ def compile(  # noqa: A001 - public CLI command name
 
             for key, value in compiler.reconciliation_stats.items():
                 summary_stats[f"Reconciliation {key.replace('_', ' ').title()}"] = str(value)
-            if compiler.reconciliation_costs.get("llm_calls"):
-                summary_stats["Reconciliation LLM Calls"] = str(
-                    compiler.reconciliation_costs["llm_calls"]
-                )
-                summary_stats["Reconciliation Cost (USD)"] = str(
-                    compiler.reconciliation_costs["total_cost_usd"]
-                )
+            summary_stats.update(_reconciliation_usage_rows(compiler.reconciliation_costs))
             if compiler.reconciliation_stats.get("unresolved"):
                 view.warning(
                     f"{compiler.reconciliation_stats['unresolved']} unresolved target(s); "
@@ -661,6 +687,10 @@ def compile(  # noqa: A001 - public CLI command name
             costs=compiler.reconciliation_costs or None,
             reconciliation=compiler.reconciliation_stats or None,
         )
+        if manifest_path is None:
+            logging.getLogger(__name__).warning(
+                "Compilation manifest could not be written; accounting may be incomplete"
+            )
         run_log.record_result(
             "compile",
             status=compiler.status,
@@ -669,22 +699,9 @@ def compile(  # noqa: A001 - public CLI command name
             table_sha256=table_sha256,
         )
 
-        acct_path = output_dir / "run_accounting.json"
-        try:
-            accounting = build_pipeline_accounting(
-                domain=resolved_inputs["domain"],
-                extraction_dir=input_dir,
-                output_dir=output_dir,
-                compilation_stats=compile_stats,
-            )
-            acct_path.write_text(
-                json.dumps(accounting, indent=2) + "\n",
-                encoding="utf-8",
-            )
-            if not get_verbosity().is_quiet:
-                view.outputs({"Accounting": str(acct_path.absolute())})
-        except (OSError, ValueError) as exc:
-            logging.getLogger(__name__).warning("run_accounting.json could not be written: %s", exc)
+        acct_path = _refresh_compile_accounting(resolved_inputs["domain"], input_dir, output_dir)
+        if acct_path is not None and not get_verbosity().is_quiet:
+            view.outputs({"Accounting": str(acct_path.absolute())})
 
         if get_verbosity().is_quiet:
             for emitted_path in emitted_paths:
@@ -710,14 +727,20 @@ def compile(  # noqa: A001 - public CLI command name
                     build_fingerprint=build_fingerprint,
                     table_sha256=None,
                     status="failed",
-                    costs=compiler.reconciliation_costs,
-                    reconciliation=compiler.reconciliation_stats,
+                    costs=compiler.reconciliation_costs or None,
+                    reconciliation=compiler.reconciliation_stats or None,
                 )
+                if manifest_path is None:
+                    logging.getLogger(__name__).warning(
+                        "Failed compilation manifest could not be written; "
+                        "accounting may be incomplete"
+                    )
             except (OSError, ValueError) as manifest_exc:
                 logging.getLogger(__name__).warning(
                     "Failed compilation manifest could not be written: %s", manifest_exc
                 )
             run_log.record_result("compile", status="failed", manifest=manifest_path)
+            _refresh_compile_accounting(resolved_inputs["domain"], input_dir, output_dir)
         view.error("Compilation failed", str(exc))
         logging.getLogger(__name__).debug("compile failed", exc_info=True)
         sys.exit(1)
