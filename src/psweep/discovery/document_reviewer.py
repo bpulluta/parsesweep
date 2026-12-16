@@ -584,34 +584,18 @@ class DocumentReviewer:
         return DocumentReviewer._file_sha256(str(record.get("path", "")))
 
     @staticmethod
-    def _find_byte_identical_duplicates(primaries: list[dict[str, Any]]) -> set[int]:
-        """Return indices of byte-identical files, keeping the highest-ranked one.
+    def _byte_duplicate_groups(primaries: list[dict[str, Any]]) -> list[set[int]]:
+        """Index byte-identical alternatives once; selection chooses their keeper.
 
-        Two curated files that hash to the same SHA-256 are the same content
-        (e.g. http vs https mirror, www vs non-www). Only one needs extraction.
-        Files whose path is unreadable are skipped (never marked redundant).
+        Reuse download hashes where trustworthy. Unreadable files have no byte
+        identity and must not be grouped together.
         """
-        hash_groups: dict[str, list[int]] = {}
+        hash_groups: dict[str, set[int]] = {}
         for idx, record in enumerate(primaries):
             digest = DocumentReviewer._record_content_hash(record)
-            if digest is None:
-                continue
-            hash_groups.setdefault(digest, []).append(idx)
-
-        redundant: set[int] = set()
-        for indices in hash_groups.values():
-            if len(indices) < 2:
-                continue
-            keep = max(
-                indices,
-                key=lambda i: (
-                    float(primaries[i].get("review_relevance") or 0.0),
-                    bool(primaries[i].get("review_is_primary")),
-                    str(primaries[i].get("path") or ""),
-                ),
-            )
-            redundant.update(i for i in indices if i != keep)
-        return redundant
+            if digest is not None:
+                hash_groups.setdefault(digest, set()).add(idx)
+        return [indices for indices in hash_groups.values() if len(indices) > 1]
 
     @staticmethod
     def _record_source_url(record: dict[str, Any]) -> str:
@@ -1140,16 +1124,19 @@ class DocumentReviewer:
         with contextlib.suppress(OSError, TypeError, ValueError):
             atomic_json(self._cache_dir / f"{cache_key}.json", payload)
 
-    def _find_redundant_docs(self, primaries: list[dict[str, Any]]) -> set[int]:
-        """Return indices into ``primaries`` of copies whose review evidence is identical.
+    def _redundant_replacements(
+        self, primaries: list[dict[str, Any]]
+    ) -> tuple[list[set[int]], list[set[int]]]:
+        """Index evidence replacements once, without discarding alternative carriers.
 
-        ``primaries`` arrive best-ranked first. Documents group on equal scope,
-        claim kind and normalized content quote; within a group a document is
-        redundant when another covers its coverage labels with equal items and
-        is strictly broader or, at equal coverage, ranks better. A copy cannot
-        replace a better dated carrier for a freshness label. Documents with
-        invalid evidence are neither dropped nor keepers. Pure code, no LLM call.
+        The first map lists copies an actual selection can replace; the second
+        lists preferred replacements that temporarily shadow each candidate.
+        Only currently eligible replacements may shadow a candidate. Matching
+        scope, claim, content quote and exact coverage items prove redundancy;
+        additional evidence or better requested freshness remains independent.
         """
+        replacements: list[set[int]] = [set() for _ in primaries]
+        preferred: list[set[int]] = [set() for _ in primaries]
         groups: dict[tuple[str, str, str], list[int]] = {}
         for idx, record in enumerate(primaries):
             evidence = record.get("review_evidence")
@@ -1161,60 +1148,41 @@ class DocumentReviewer:
                 )
                 groups.setdefault(key, []).append(idx)
 
-        def coverage(idx: int) -> dict[str, Any]:
-            return primaries[idx]["review_evidence"]["coverage"]
-
-        def covers(keep: int, drop: int) -> bool:
-            kept = coverage(keep)
-            return all(
-                label in kept and kept[label] == item for label, item in coverage(drop).items()
-            )
-
-        def outranks(keep: int, drop: int) -> bool:
-            if self._newest_coverage and coverage(drop).keys() & self._newest_coverage:
-                if self._max_per_host:
-                    from urllib.parse import urlsplit
-
-                    keep_host = (
-                        urlsplit(self._record_source_url(primaries[keep])).hostname or ""
-                    ).casefold()
-                    drop_host = (
-                        urlsplit(self._record_source_url(primaries[drop])).hostname or ""
-                    ).casefold()
-                    if keep_host != drop_host:
-                        return False
-                kept = self._freshness_rank(primaries[keep])
-                dropped = self._freshness_rank(primaries[drop])
-                if kept != dropped:
-                    return kept > dropped
-            return len(coverage(keep)) > len(coverage(drop)) or keep < drop
-
-        redundant: set[int] = set()
         for members in groups.values():
-            families: dict[int, set[int]] = {}
-            dropped: list[int] = []
-            for drop in members:
-                if any(
-                    keep != drop and covers(keep, drop) and outranks(keep, drop) for keep in members
-                ):
-                    dropped.append(drop)
-                else:
-                    families[drop] = {drop}
-            for drop in dropped:
-                # Coverage only grows along a chain of replacements.
-                keep = next(k for k in families if covers(k, drop))
-                families[keep].add(drop)
-            if not self._prefer_newest:
-                redundant.update(dropped)
-                continue
-            for family in families.values():
-                # Keep the latest-starting edition (ties: best rank) so dedup
-                # cannot hide the newest edition.
-                keep = max(
-                    family, key=lambda i: ((self._date_bounds(primaries[i]) or ("",))[0], -i)
-                )
-                redundant.update(family - {keep})
-        return redundant
+            coverage = {i: primaries[i]["review_evidence"]["coverage"] for i in members}
+            freshness = (
+                {i: self._freshness_rank(primaries[i]) for i in members}
+                if self._newest_coverage
+                else {}
+            )
+            starts = (
+                {i: (self._date_bounds(primaries[i]) or ("",))[0] for i in members}
+                if self._prefer_newest
+                else {}
+            )
+            for keep in members:
+                for drop in members:
+                    if keep == drop or any(
+                        label not in coverage[keep] or coverage[keep][label] != item
+                        for label, item in coverage[drop].items()
+                    ):
+                        continue
+                    if self._prefer_newest:
+                        if starts[keep] < starts[drop]:
+                            continue
+                        outranks = (starts[keep], -keep) > (starts[drop], -drop)
+                    elif self._newest_coverage and coverage[drop].keys() & self._newest_coverage:
+                        if freshness[keep] < freshness[drop]:
+                            continue
+                        outranks = freshness[keep] > freshness[drop] or (
+                            len(coverage[keep]) > len(coverage[drop]) or keep < drop
+                        )
+                    else:
+                        outranks = len(coverage[keep]) > len(coverage[drop]) or keep < drop
+                    replacements[keep].add(drop)
+                    if outranks:
+                        preferred[drop].add(keep)
+        return replacements, preferred
 
     def _require_grade(self, grade: object) -> None:
         """Reject invalid or absent grades from all client adapters."""
@@ -1408,6 +1376,133 @@ class DocumentReviewer:
         tied = [record for record in tied if gain(record) == best_gain]
         return min(tied, key=lambda r: (self._record_source_url(r), str(r.get("path") or "")))
 
+    def _select_primaries(
+        self, ranked: list[dict[str, Any]], target_key: str, notes: list[str]
+    ) -> int:
+        """Select distinct evidence while retaining host-eligible alternatives."""
+        from urllib.parse import urlsplit
+
+        candidates = [
+            record
+            for record in ranked
+            if not record.get("review_failed") and bool(record.get(FIELD_REVIEW_IS_PRIMARY))
+        ]
+        indices = {id(record): i for i, record in enumerate(candidates)}
+        hosts = [
+            (urlsplit(self._record_source_url(record)).hostname or "").casefold()
+            for record in candidates
+        ]
+        host_members: dict[str, set[int]] = {}
+        for i, host in enumerate(hosts):
+            host_members.setdefault(host, set()).add(i)
+        byte_groups = self._byte_duplicate_groups(candidates) if self._deduplicate_redundant else []
+        byte_families = {i: group for group in byte_groups for i in group}
+        replacements, preferred = (
+            self._redundant_replacements(candidates)
+            if self._deduplicate_redundant
+            else ([set() for _ in candidates], [set() for _ in candidates])
+        )
+        # Unselected replacements only shadow candidates while eligible. A full
+        # host or consumed byte family can expose a complementary copy.
+        dependents: list[set[int]] = [set() for _ in candidates]
+        for drop, keepers in enumerate(preferred):
+            for keep in keepers:
+                dependents[keep].add(drop)
+        shadows = [len(keepers) for keepers in preferred]
+        available = set(range(len(candidates)))
+
+        def withdraw(removed: set[int]) -> None:
+            for i in removed & available:
+                available.remove(i)
+                for drop in dependents[i]:
+                    shadows[drop] -= 1
+
+        def ordinary_candidates() -> list[dict[str, Any]]:
+            eligible = available.copy()
+            for family in byte_groups:
+                members = family & eligible
+                if members:
+                    if not self._coverage and not self._prefer_newest:
+                        best_grade = max(candidates[i][FIELD_REVIEW_RELEVANCE] for i in members)
+                        tied = [
+                            i
+                            for i in members
+                            if candidates[i][FIELD_REVIEW_RELEVANCE] == best_grade
+                        ]
+                    else:
+                        ordered = [candidates[i] for i in sorted(members)]
+                        chosen = self._next_complement(ordered, covered)
+                        # Equal evidence/rank retains the byte keeper's path tie.
+                        # Differing evidence uses the same coverage/edition policy
+                        # as ordinary selection, not a conflicting path-only view.
+                        tied = [
+                            i
+                            for i in members
+                            if candidates[i][FIELD_REVIEW_RELEVANCE]
+                            == chosen[FIELD_REVIEW_RELEVANCE]
+                            and candidates[i]["review_evidence"] == chosen["review_evidence"]
+                        ]
+                    keep = max(tied, key=lambda i: str(candidates[i].get("path") or ""))
+                    eligible.difference_update(members - {keep})
+            counts = shadows.copy()
+            for keep in available - eligible:
+                for drop in dependents[keep]:
+                    counts[drop] -= 1
+            return [candidates[i] for i in sorted(eligible) if not counts[i]]
+
+        host_counts: Counter[str] = Counter()
+        covered: Counter[str] = Counter()
+        pending_newest = list(self._newest_coverage)
+        selected_records: list[dict[str, Any]] = []
+        for record in ranked:
+            record[FIELD_REVIEW_SELECTED] = False
+        undated = [r for r in candidates if self._date_bounds(r) is None]
+        if self._prefer_newest and undated and len(candidates) > self._keep_top:
+            names = ", ".join(sorted(Path(str(r.get("path") or "")).name for r in undated))
+            notes.append(
+                f"Document review ({target_key}): prefer_newest could not date "
+                f"{len(undated)} qualified candidate(s), so grade decided their rank: "
+                f"{names}."
+            )
+        byte_redundant: set[int] = set()
+        evidence_redundant: set[int] = set()
+        for _ in range(self._keep_top):
+            # Freshness sees all eligible byte carriers: their independently
+            # URL-keyed grades can support different dates or labels.
+            eligible = [candidates[i] for i in sorted(available) if not shadows[i]]
+            if not eligible:
+                break
+            best = self._next_newest(eligible, pending_newest, covered, selected_records)
+            if best is None:
+                best = self._next_complement(ordinary_candidates(), covered)
+            best[FIELD_REVIEW_SELECTED] = True
+            selected_records.append(best)
+            keep = indices[id(best)]
+            duplicates = ((byte_families.get(keep, set()) - {keep}) | replacements[keep]) - {
+                indices[id(record)] for record in selected_records
+            }
+            for drop in duplicates:
+                candidates[drop][FIELD_REVIEW_REDUNDANT] = True
+            byte_redundant.update(duplicates & byte_families.get(keep, set()))
+            evidence_redundant.update(duplicates - byte_redundant)
+            withdraw(duplicates | {keep})
+            host_counts[hosts[keep]] += 1
+            if self._max_per_host and host_counts[hosts[keep]] >= self._max_per_host:
+                withdraw(host_members[hosts[keep]])
+            covered.update(best["review_evidence"]["coverage"].keys())
+        if byte_redundant:
+            notes.append(
+                f"Dedup ({target_key}): excluded {len(byte_redundant)} byte-identical duplicate(s)."
+            )
+        if evidence_redundant:
+            notes.append(
+                f"Dedup ({target_key}): excluded {len(evidence_redundant)} redundant doc(s)."
+            )
+        missing = sorted(self._coverage.keys() - covered)
+        if missing:
+            notes.append(f"Document review ({target_key}): missing coverage {', '.join(missing)}.")
+        return len(selected_records)
+
     def review(
         self,
         downloads: list[dict[str, Any]],
@@ -1515,98 +1610,7 @@ class DocumentReviewer:
                 ),
             )
 
-            # Comparative dedup: identify redundant docs among the confirmed
-            # primaries BEFORE applying keep_top, so keep_top reflects the
-            # desired number of genuinely distinct/complementary documents.
-            # Each pass rebuilds `survivors` from the latest redundancy state so
-            # disjoint keep decisions across passes cannot zero-out the set.
-            if self._deduplicate_redundant:
-                primaries = [r for r in ranked if bool(r.get(FIELD_REVIEW_IS_PRIMARY))]
-                if len(primaries) >= 2:
-                    # Pass 1: byte-identical files (mirrors, http/https variants).
-                    byte_redundant = self._find_byte_identical_duplicates(primaries)
-                    if byte_redundant:
-                        notes.append(
-                            f"Dedup ({target_key}): excluded "
-                            f"{len(byte_redundant)} byte-identical duplicate(s)."
-                        )
-                        for i in byte_redundant:
-                            primaries[i][FIELD_REVIEW_REDUNDANT] = True
-
-                    # Rebuild survivors after pass 1 so pass 2 only sees
-                    # non-redundant primaries (fixes: disjoint keep decisions).
-                    survivors = [
-                        r
-                        for r in ranked
-                        if bool(r.get(FIELD_REVIEW_IS_PRIMARY))
-                        and not bool(r.get(FIELD_REVIEW_REDUNDANT))
-                    ]
-
-                    # Structural keys are comparison hints, not duplicate proof.
-                    if len(survivors) >= 2:
-                        redundant_path_set = {
-                            str(survivors[i].get("path"))
-                            for i in self._find_redundant_docs(survivors)
-                        }
-                        if redundant_path_set:
-                            notes.append(
-                                f"Dedup ({target_key}): excluded "
-                                f"{len(redundant_path_set)} redundant doc(s)."
-                            )
-                            for r in ranked:
-                                if str(r.get("path")) in redundant_path_set:
-                                    r[FIELD_REVIEW_REDUNDANT] = True
-
-            from urllib.parse import urlsplit
-
-            host_counts: dict[str, int] = {}
-            covered: Counter[str] = Counter()
-            pending_newest = list(self._newest_coverage)
-            selected_records: list[dict[str, Any]] = []
-            candidates = [
-                record
-                for record in ranked
-                if not record.get(FIELD_REVIEW_REDUNDANT)
-                and not record.get("review_failed")
-                and bool(record.get(FIELD_REVIEW_IS_PRIMARY))
-            ]
-            for record in ranked:
-                record[FIELD_REVIEW_SELECTED] = False
-            undated = [r for r in candidates if self._date_bounds(r) is None]
-            if self._prefer_newest and undated and len(candidates) > self._keep_top:
-                names = ", ".join(sorted(Path(str(r.get("path") or "")).name for r in undated))
-                notes.append(
-                    f"Document review ({target_key}): prefer_newest could not date "
-                    f"{len(undated)} qualified candidate(s), so grade decided their rank: "
-                    f"{names}."
-                )
-            for _ in range(self._keep_top):
-                eligible = [
-                    record
-                    for record in candidates
-                    if not self._max_per_host
-                    or host_counts.get(
-                        (urlsplit(self._record_source_url(record)).hostname or "").casefold(), 0
-                    )
-                    < self._max_per_host
-                ]
-                if not eligible:
-                    break
-                best = self._next_newest(eligible, pending_newest, covered, selected_records)
-                if best is None:
-                    best = self._next_complement(eligible, covered)
-                best[FIELD_REVIEW_SELECTED] = True
-                selected_records.append(best)
-                selected += 1
-                candidates.remove(best)
-                host = (urlsplit(self._record_source_url(best)).hostname or "").casefold()
-                host_counts[host] = host_counts.get(host, 0) + 1
-                covered.update(best["review_evidence"]["coverage"].keys())
-            missing = sorted(self._coverage.keys() - covered)
-            if missing:
-                notes.append(
-                    f"Document review ({target_key}): missing coverage {', '.join(missing)}."
-                )
+            selected += self._select_primaries(ranked, target_key, notes)
 
         notes.append(
             f"Document review: graded {graded} file(s) "

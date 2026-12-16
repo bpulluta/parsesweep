@@ -357,8 +357,22 @@ quoted source dates by period start, then period end, not the dates of individua
 facts. Equal grades and date bounds use normal coverage ordering before URL.
 A source can satisfy several freshness labels at once. Comparative deduplication
 keeps a better dated carrier even when an older source covers additional labels.
+With `newest_coverage`, alternate-host carriers remain available until selection
+applies host limits; an unselected copy cannot discard the only eligible source
+for another label. Once a source is selected, equivalent evidence copies cannot
+consume additional slots. Byte-identical copies also remain available for
+freshness ranking, so grade, quoted date and label order choose their selected
+representative, not filename order; at most one copy is selected. Ordinary
+coverage/edition selection also uses its existing ranking policy when byte
+carriers have differing evidence; equal-grade, identical-evidence ties retain
+the path keeper. Without coverage or edition preference, byte keepers remain
+ranked by grade then path.
 Undated sources can still fill ordinary slots. Use `prefer_newest` instead when
 one edition replaces another, not when older sources have facts worth retaining.
+Invalid review policies are rejected before model routing, output setup or
+acquisition for direct engine calls as well as CLI runs, including dry runs.
+These selection/preflight rules do not change grading inputs or invalidate
+review caches; newly selected sources may require extraction.
 Grades are cached by extracted text and grading inputs in
 `discovered/.review_cache/` and reused across runs, so a re-download whose
 markup changed (session tokens, scripts) but whose extracted text did not

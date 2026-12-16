@@ -486,8 +486,8 @@ class TestByteIdenticalDedup:
             {"path": a.as_posix(), "content_hash": "deadbeef", "review_relevance": 0.9},
             {"path": b.as_posix(), "content_hash": "deadbeef", "review_relevance": 0.1},
         ]
-        redundant = DocumentReviewer._find_byte_identical_duplicates(records)
-        assert redundant == {1}  # higher-ranked index 0 is kept
+        groups = DocumentReviewer._byte_duplicate_groups(records)
+        assert groups == [{0, 1}]
 
     def test_falls_back_to_hashing_when_hash_absent(self, tmp_path: Path):
         # No stored hash -> hash the files from disk; identical bytes dedup.
@@ -499,23 +499,24 @@ class TestByteIdenticalDedup:
             {"path": a.as_posix(), "review_relevance": 0.5},
             {"path": b.as_posix(), "review_relevance": 0.2},
         ]
-        redundant = DocumentReviewer._find_byte_identical_duplicates(records)
-        assert redundant == {1}
+        assert DocumentReviewer._byte_duplicate_groups(records) == [{0, 1}]
 
-    def test_rehashes_browser_escalated_stale_hash(self, tmp_path: Path):
-        # Browser escalation rewrites files in place, so their stored hash is
-        # stale. Two escalated files sharing a stale hash but with different
-        # on-disk bytes must NOT be deduped -> the file is re-hashed.
+    @pytest.mark.parametrize("rewritten", ["browser_escalated", "code_host_adapter"])
+    def test_rehashes_rewritten_stale_hash(self, tmp_path: Path, rewritten):
+        # Browser/code-host rewrites invalidate the download-time hash.
         a = tmp_path / "a.html"
         a.write_text("rendered-A", encoding="utf-8")
         b = tmp_path / "b.html"
         b.write_text("rendered-B", encoding="utf-8")
         records = [
-            {"path": a.as_posix(), "content_hash": "stale", "browser_escalated": True},
-            {"path": b.as_posix(), "content_hash": "stale", "browser_escalated": True},
+            {"path": a.as_posix(), "content_hash": "stale", rewritten: True},
+            {"path": b.as_posix(), "content_hash": "stale", rewritten: True},
         ]
-        redundant = DocumentReviewer._find_byte_identical_duplicates(records)
-        assert redundant == set()
+        assert DocumentReviewer._byte_duplicate_groups(records) == []
+
+    def test_unreadable_files_have_independent_byte_identity(self, tmp_path):
+        records = [{"path": str(tmp_path / f"missing-{i}.pdf")} for i in range(2)]
+        assert DocumentReviewer._byte_duplicate_groups(records) == []
 
 
 class _LevelClient(MeteredReviewClient):
@@ -915,7 +916,8 @@ def _redundant(*records, prefer_newest=False, coverage=("a", "b")):
         coverage={label: label for label in coverage},
         prefer_newest=prefer_newest and not coverage,
     )
-    return reviewer._find_redundant_docs(list(records))
+    _replacements, preferred = reviewer._redundant_replacements(list(records))
+    return {i for i, keepers in enumerate(preferred) if keepers}
 
 
 def test_identical_evidence_drops_all_but_the_best_ranked_copy():
@@ -1415,6 +1417,410 @@ def test_newest_coverage_survives_comparative_dedup(tmp_path, older_labels, olde
         ]
     reviewer.review(records, [])
     assert {r["relative_path"] for r in records if r["review_selected"]} == expected
+
+
+def _review_grounded_sources(tmp_path, sources, *, byte_families=None, **options):
+    """Run both dedup passes and real grounding; replace only provider replies."""
+    quotes = {label: f"The source supports {label}." for label in options["coverage"]}
+    text = "\n".join(
+        [
+            "This document concerns Facility Delta.",
+            "Facility Delta site.",
+            "Direct project information.",
+            *quotes.values(),
+            *(source["quote"] for source in sources),
+            *(source["date"] for source in sources if source.get("date")),
+        ]
+    )
+    records, replies = {}, {}
+    for source in sources:
+        name = source["name"]
+        record = _record(tmp_path, f"{name}.txt", "T")
+        record["url"] = source["url"]
+        marker = (byte_families or {}).get(name, name)
+        Path(record["path"]).write_text(f"{marker}\n{text}", encoding="utf-8")
+        records[name] = record
+        evidence = {
+            **_evidence(source["quote"]),
+            "identity_quote": "This document concerns Facility Delta.",
+            "scope": {"value": "Facility Delta", "quote": "Facility Delta site."},
+            "claim_kind": {"value": "project fact", "quote": "Direct project information."},
+            "source_date": (
+                {"value": source["date"], "precision": "day", "quote": source["date"]}
+                if source.get("date")
+                else None
+            ),
+            "coverage": {label: {"quote": quotes[label]} for label in source["labels"]},
+        }
+        replies[source["url"]] = {
+            "grade": source.get("grade", 3),
+            "doc_kind": "project report",
+            "reason": "Grounded source evidence",
+            "evidence": evidence,
+        }
+
+    class Client(MeteredReviewClient):
+        def respond(self, *, user_prompt, **kwargs):
+            url = user_prompt.split("SOURCE_URL: ", 1)[1].split(" ", 1)[0]
+            return {"data": replies[url], "cost": 0.0, "input_tokens": 0, "output_tokens": 0}
+
+    reviewer = DocumentReviewer(document_description="Direct project information", **options)
+    reviewer._client = Client()
+    _, notes = reviewer.review(list(records.values()), [])
+    assert reviewer.get_costs()["llm_calls"] == len(sources)
+    assert not any(record.get("review_failed") for record in records.values())
+    return records, notes
+
+
+@pytest.mark.parametrize("identical_history", [False, True])
+@pytest.mark.parametrize("reverse", [False, True])
+def test_newest_coverage_keeps_host_eligible_complement_after_dedup(
+    tmp_path, identical_history, reverse
+):
+    sources = [
+        {
+            "name": "current",
+            "url": "https://a.gov/current",
+            "labels": ["status"],
+            "date": "2026-03-01",
+            "quote": "The facility is currently under construction.",
+        },
+        {
+            "name": "z-report",
+            "url": "https://a.gov/report",
+            "labels": ["status", "history"],
+            "date": "2025-01-01",
+            "quote": "Planning approval preceded construction.",
+        },
+        {
+            "name": "b-history",
+            "url": "https://b.gov/history",
+            "labels": ["history"],
+            "date": "2025-01-01",
+            "quote": "Planning approval preceded construction.",
+        },
+    ]
+    records, notes = _review_grounded_sources(
+        tmp_path,
+        sources[::-1] if reverse else sources,
+        byte_families={"z-report": "history", "b-history": "history"}
+        if identical_history
+        else None,
+        coverage={"status": "Current status", "history": "Historical milestones"},
+        newest_coverage=["status"],
+        keep_top=2,
+        max_per_host_per_target=1,
+    )
+    assert {name for name, record in records.items() if record["review_selected"]} == {
+        "current",
+        "b-history",
+    }
+    assert not any("missing coverage" in note for note in notes)
+
+
+@pytest.mark.parametrize("deduplicate", [False, True])
+def test_newest_coverage_cross_host_copies_do_not_fill_extra_slots(tmp_path, deduplicate):
+    sources = [
+        {
+            "name": name,
+            "url": f"https://{name}.gov/status",
+            "labels": ["status"],
+            "date": "2026-03-01",
+            "quote": quote,
+        }
+        for name, quote in (
+            ("a", "The facility is currently under construction."),
+            ("b", "The facility is currently under construction."),
+            ("c", "The facility's first building has completed its foundation work."),
+        )
+    ]
+    records, _ = _review_grounded_sources(
+        tmp_path,
+        sources,
+        coverage={"status": "Current status"},
+        newest_coverage=["status"],
+        keep_top=2,
+        max_per_host_per_target=1,
+        deduplicate_redundant=deduplicate,
+    )
+    assert {name for name, record in records.items() if record["review_selected"]} == (
+        {"a", "c"} if deduplicate else {"a", "b"}
+    )
+    assert bool(records["b"].get("review_redundant")) is deduplicate
+
+
+@pytest.mark.parametrize("max_per_host", [0, 1])
+@pytest.mark.parametrize(
+    ("older_grade", "older_date", "expected"),
+    [(3, "2025-01-01", "a-new"), (4, "2025-01-01", "z-old"), (4, None, "a-new")],
+)
+def test_newest_coverage_preserves_byte_duplicate_freshness(
+    tmp_path, older_grade, older_date, expected, max_per_host
+):
+    sources = [
+        {
+            "name": "a-new",
+            "url": "https://a.gov/status",
+            "labels": ["status"],
+            "date": "2026-03-01",
+            "quote": "The facility is currently under construction.",
+        },
+        {
+            "name": "z-old",
+            "url": "https://b.gov/status",
+            "labels": ["status"],
+            "date": older_date,
+            "grade": older_grade,
+            "quote": "The facility is currently under construction.",
+        },
+    ]
+    records, _ = _review_grounded_sources(
+        tmp_path,
+        sources,
+        byte_families={"a-new": "same", "z-old": "same"},
+        coverage={"status": "Current status"},
+        newest_coverage=["status"],
+        keep_top=1,
+        max_per_host_per_target=max_per_host,
+    )
+    assert {name for name, record in records.items() if record["review_selected"]} == {expected}
+    assert sum(bool(record.get("review_redundant")) for record in records.values()) == 1
+
+
+@pytest.mark.parametrize("labels", [["status", "fees"], ["fees", "status"]])
+def test_newest_coverage_byte_family_respects_label_order_without_duplicate_slots(tmp_path, labels):
+    sources = [
+        {
+            "name": name,
+            "url": f"https://{name}.gov/report",
+            "labels": [label],
+            "date": "2026-03-01",
+            "quote": "The facility has published project information.",
+        }
+        for name, label in (("a-status", "status"), ("z-fees", "fees"))
+    ]
+    records, _ = _review_grounded_sources(
+        tmp_path,
+        sources,
+        byte_families={"a-status": "same", "z-fees": "same"},
+        coverage={"status": "Current status", "fees": "Current fees"},
+        newest_coverage=labels,
+        keep_top=2,
+    )
+    selected = [record for record in records.values() if record["review_selected"]]
+    assert len(selected) == 1
+    assert list(selected[0]["review_evidence"]["coverage"]) == [labels[0]]
+    assert sum(bool(record.get("review_redundant")) for record in records.values()) == 1
+
+
+@pytest.mark.parametrize("newest", [False, True])
+def test_byte_and_evidence_replacement_cycle_still_selects_a_primary(tmp_path, newest):
+    sources = [
+        {
+            "name": "z-one",
+            "url": "https://a.gov/report",
+            "labels": ["status"],
+            "date": None,
+            "quote": "The facility has published current information.",
+        },
+        {
+            "name": "c-one",
+            "url": "https://b.gov/report",
+            "labels": ["status"],
+            "date": None,
+            "quote": "The facility has published current information.",
+        },
+        {
+            "name": "a-one",
+            "url": "https://c.gov/report",
+            "labels": ["status"],
+            "date": None,
+            "quote": "The facility has published current information.",
+        },
+    ]
+    records, _ = _review_grounded_sources(
+        tmp_path,
+        sources,
+        byte_families={"z-one": "same", "a-one": "same"},
+        coverage={"status": "Current status"},
+        newest_coverage=["status"] if newest else None,
+        keep_top=2,
+    )
+    assert any(record["review_selected"] for record in records.values())
+    assert not any(
+        record["review_selected"] and record.get("review_redundant") for record in records.values()
+    )
+    assert sum(records[name]["review_selected"] for name in ("z-one", "a-one")) <= 1
+
+
+@pytest.mark.parametrize("newest", [False, True])
+def test_byte_duplicate_default_keeper_keeps_grade_then_path_order(tmp_path, newest):
+    sources = [
+        {
+            "name": name,
+            "url": f"https://{host}.gov/report",
+            "labels": ["status"],
+            "date": None,
+            "quote": "The facility has published project information.",
+        }
+        for name, host in (("a", "a"), ("z", "b"))
+    ]
+    records, _ = _review_grounded_sources(
+        tmp_path,
+        sources,
+        byte_families={"a": "same", "z": "same"},
+        coverage={"status": "Current status"},
+        newest_coverage=["status"] if newest else None,
+        keep_top=2,
+    )
+    assert records["z"]["review_selected"]
+    assert records["a"]["review_redundant"] and not records["a"]["review_selected"]
+
+
+@pytest.mark.parametrize("max_per_host", [0, 1])
+def test_consumed_byte_sibling_releases_distinct_evidence_fallback(tmp_path, max_per_host):
+    sources = [
+        {
+            "name": "a-status",
+            "url": "https://a.gov/status",
+            "labels": ["status"],
+            "date": "2026-03-01",
+            "quote": "The facility has current operating information.",
+        },
+        {
+            "name": "z-fees",
+            "url": "https://b.gov/fees",
+            "labels": ["fees"],
+            "date": "2026-03-01",
+            "quote": "The facility has published its current fees.",
+        },
+        {
+            "name": "c-fallback",
+            "url": "https://c.gov/fees",
+            "labels": ["fees"],
+            "date": "2025-01-01",
+            "quote": "The facility has published its current fees.",
+        },
+    ]
+    records, notes = _review_grounded_sources(
+        tmp_path,
+        sources,
+        byte_families={"a-status": "same", "z-fees": "same"},
+        coverage={"status": "Current status", "fees": "Current fees"},
+        newest_coverage=["status", "fees"],
+        keep_top=2,
+        max_per_host_per_target=max_per_host,
+    )
+    assert {name for name, record in records.items() if record["review_selected"]} == {
+        "a-status",
+        "c-fallback",
+    }
+    assert not any("missing coverage" in note for note in notes)
+    assert not records["c-fallback"].get("review_redundant")
+
+
+@pytest.mark.parametrize("newest", [False, True])
+def test_later_broader_selection_never_marks_an_earlier_selected_source_redundant(tmp_path, newest):
+    sources = [
+        {
+            "name": "a-current",
+            "url": "https://a.gov/report",
+            "labels": ["status"],
+            "date": "2026-03-01",
+            "quote": "The facility has published current information.",
+        },
+        {
+            "name": "b-broad",
+            "url": "https://b.gov/report",
+            "labels": ["status", "history"],
+            "date": "2025-01-01",
+            "quote": "The facility has published current information.",
+        },
+    ]
+    records, _ = _review_grounded_sources(
+        tmp_path,
+        sources,
+        coverage={"status": "Current status", "history": "History"},
+        newest_coverage=["status"] if newest else None,
+        keep_top=2,
+    )
+    assert not any(
+        record["review_selected"] and record.get("review_redundant") for record in records.values()
+    )
+
+
+@pytest.mark.parametrize("mode", ["default", "host", "edition"])
+def test_byte_representative_cannot_hide_a_better_evidence_replacement(tmp_path, mode):
+    edition = mode == "edition"
+    quote = "Planning approval preceded construction."
+    sources = [
+        {
+            "name": "a-narrow",
+            "url": "https://a.gov/narrow",
+            "labels": [] if edition else ["status"],
+            "date": "2025-01-01" if edition else None,
+            "quote": quote,
+        },
+        {
+            "name": "b-broad",
+            "url": "https://b.gov/broad",
+            "labels": [] if edition else ["status", "history"],
+            "date": "2026-01-01" if edition else None,
+            "quote": quote,
+        },
+        {
+            "name": "z-copy",
+            "url": "https://a.gov/copy",
+            "labels": [],
+            "date": "2024-01-01" if edition else None,
+            "quote": "Direct source information is available." if mode != "default" else quote,
+        },
+    ]
+    records, _ = _review_grounded_sources(
+        tmp_path,
+        sources,
+        byte_families={"b-broad": "same", "z-copy": "same"},
+        coverage={} if edition else {"status": "Current status", "history": "History"},
+        prefer_newest=edition,
+        keep_top=2,
+        max_per_host_per_target=0 if mode == "default" else 1,
+    )
+    assert records["b-broad"]["review_selected"]
+    assert not records["a-narrow"]["review_selected"]
+    assert not any(
+        record["review_selected"] and record.get("review_redundant") for record in records.values()
+    )
+    assert sum(records[name]["review_selected"] for name in ("b-broad", "z-copy")) == 1
+
+
+def test_selection_hashes_each_primary_once_not_per_slot(tmp_path, monkeypatch):
+    original = DocumentReviewer._record_content_hash
+    seen = []
+
+    def content_hash(record):
+        seen.append(record["path"])
+        return original(record)
+
+    monkeypatch.setattr(DocumentReviewer, "_record_content_hash", staticmethod(content_hash))
+    sources = [
+        {
+            "name": str(i),
+            "url": f"https://host{i}.gov/status",
+            "labels": ["status"],
+            "date": "2026-03-01",
+            "quote": f"Distinct source evidence number {i}.",
+        }
+        for i in range(4)
+    ]
+    records, _ = _review_grounded_sources(
+        tmp_path,
+        sources,
+        coverage={"status": "Current status"},
+        newest_coverage=["status"],
+        keep_top=4,
+    )
+    assert all(record["review_selected"] for record in records.values())
+    assert len(seen) == len(set(seen)) == len(sources)
 
 
 def test_newest_coverage_does_not_change_review_prompt_or_cache_key():

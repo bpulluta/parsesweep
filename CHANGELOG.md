@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed (freshness selection under deduplication and host limits)
+- `newest_coverage` keeps alternate-host carriers available until selection so
+  reserving a fresh source cannot discard an otherwise eligible complementary
+  source. Equivalent copies cannot consume multiple selection slots.
+- Byte-identical carriers remain eligible for freshness ranking; their grade,
+  supported date and configured label order decide which copy is selected,
+  rather than file-path ordering. Ordinary coverage and edition selection use
+  their existing ranking policy for byte carriers with differing evidence;
+  equal-grade, identical-evidence ties retain the path keeper. Only one byte
+  copy is selected, and selected sources are never flagged redundant later.
+- Direct discovery-engine calls now validate the complete review policy before
+  model routing, output setup or acquisition, including dry runs, matching CLI
+  preflight.
+- Cache impact: no additional review-cache invalidation, prompt changes or paid
+  regrading. Selection is recomputed from cached grades; newly selected sources
+  may need extraction. The separate extracted-text cache migration below still
+  causes its documented one-time regrade.
+
 ### Changed (review cache keyed on extracted text)
 - Document-review grades are now cached by the SHA-256 of the document's full
   extracted text instead of its file bytes. A re-download whose markup changed
